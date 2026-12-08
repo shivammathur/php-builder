@@ -84,7 +84,10 @@ install_packages() {
   packages=("$@")
   apt_mgr='apt-get'
   command -v apt-fast >/dev/null && apt_mgr='apt-fast'
-  apt_install="sudo $debconf_fix $apt_mgr install -y --no-install-recommends"
+  # Since apt 2.5.2, installing a package also upgrades the installed
+  # packages built from the same source. For example, libmysqlclient21
+  # upgrades mysql-server-8.0. Do not upgrade such unrelated packages.
+  apt_install="sudo $debconf_fix $apt_mgr install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false"
   $apt_install "${packages[@]}" || (update_lists && fix_broken_packages && $apt_install "${packages[@]}")
 }
 
