@@ -102,7 +102,7 @@ add_prerequisites() {
 
 add_pear() {
   if ! [ -e /usr/bin/pear ]; then
-    sudo curl -o /tmp/pear.phar -sL https://raw.githubusercontent.com/pear/pearweb_phars/master/install-pear-nozlib.phar
+    sudo curl -o /tmp/pear.phar -sL --retry 3 --retry-delay 1 --retry-all-errors https://raw.githubusercontent.com/pear/pearweb_phars/master/install-pear-nozlib.phar
     sudo_php_env php /tmp/pear.phar && sudo rm -f /tmp/pear.phar
     to_wait=()
     for script in pear pecl; do
