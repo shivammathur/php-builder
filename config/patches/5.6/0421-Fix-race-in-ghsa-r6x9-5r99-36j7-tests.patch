@@ -1,0 +1,172 @@
+From: Ilija Tovilo <ilija.tovilo@me.com>
+Date: Wed, 25 Nov 2026 18:06:26 +0100
+Subject: Fix race in ghsa-r6x9-5r99-36j7 tests
+
+Closing the connection makes mysqli send a COM_QUIT packet, but we don't wait
+for it in $process->terminate() unless $wait is set to true. Avoid by not
+closing the connection, as otherwise the test expectation changes.
+
+Closes GH-25747
+
+(cherry picked from commit 42f792f4f0f7e2b1e8f080e18074e9445378300b)
+(cherry picked from commit ed94e657d5ec073b15985b4f7174472f685b624e)
+(cherry picked from commit b65ffb7fc35be12602dcdfb1297995ed847f557c)
+(cherry picked from commit a5375249b02899794c8ab1adbadd02cd6a6ce4ca)
+(cherry picked from commit 182ca7957eeabe5154de3c8d3bde9aa24cfa8b7f)
+---
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt                           | 2 --
+ .../tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt    | 2 --
+ .../tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt    | 2 --
+ .../ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt      | 2 --
+ ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt           | 2 --
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt       | 2 --
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt    | 2 --
+ ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt      | 2 --
+ ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt    | 2 --
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt       | 2 --
+ ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt    | 2 --
+ 11 files changed, 22 deletions(-)
+
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
+index a6047b8..4d5dd05 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
+@@ -27,8 +27,6 @@ if ($result) {
+     var_dump(get_object_vars($all_fields[0])["def"]);
+ }
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt
+index 647c5dc..ac7aee7 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt
+@@ -16,8 +16,6 @@ $process->wait();
+ $conn = new mysqli( $servername, $username, $password, "", 33305 );
+ echo "[*] connect_errno: ", $conn->connect_errno, "\n";
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt
+index a7b6e34..6139403 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt
+@@ -16,8 +16,6 @@ $process->wait();
+ $conn = new mysqli( $servername, $username, $password, "", 33305 );
+ echo "[*] connect_errno: ", $conn->connect_errno, "\n";
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt
+index 58437ab..3068e84 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt
+@@ -16,8 +16,6 @@ $process->wait();
+ $conn = new mysqli( $servername, $username, $password, "", 33305 );
+ echo "[*] connect_errno: ", $conn->connect_errno, "\n";
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt
+index 542a9a4..4afbd97 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt
+@@ -23,8 +23,6 @@ if ($result->num_rows > 0) {
+         var_dump($row);
+     }
+ }
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+index 6f65fc9..bca0f83 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+@@ -18,8 +18,6 @@ $conn = new mysqli( $servername, $username, $password, "", 33305 );
+ echo "[*] Preparing statement on the fake server...\n";
+ $conn->prepare("SELECT item FROM items");
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+index 05a2a8f..f433b9c 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+@@ -18,8 +18,6 @@ $conn = new mysqli( $servername, $username, $password, "", 33305 );
+ echo "[*] Preparing statement on the fake server...\n";
+ $conn->prepare("SELECT item FROM items");
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt
+index 0bf141f..383e7a2 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt
+@@ -18,8 +18,6 @@ $conn = new mysqli( $servername, $username, $password, "", 33305 );
+ echo "[*] Preparing statement on the fake server...\n";
+ $conn->prepare("SELECT item FROM items");
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+index 2b838d7..edf0df6 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+@@ -23,8 +23,6 @@ while ($row = $result->fetch_row()) {
+     var_dump($row);
+ }
+ $stmt->close();
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+index f0ff275..a38d6e4 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+@@ -23,8 +23,6 @@ while ($row = $result->fetch_row()) {
+     var_dump($row);
+ }
+ $stmt->close();
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+index 0e828a9..3ee726e 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+@@ -23,8 +23,6 @@ while ($row = $result->fetch_row()) {
+     var_dump($row);
+ }
+ $stmt->close();
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";

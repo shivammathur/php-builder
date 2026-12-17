@@ -1,0 +1,195 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:02:03 +0100
+Subject: fix new tests for 7.1 and older (no PHP_OS_FAMILY)
+
+---
+ ext/opcache/tests/gh24319_001.phpt                           |  2 +-
+ ext/opcache/tests/gh24319_002.phpt                           |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt    |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt     |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt  | 12 ++++++------
+ .../ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt                 |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-utf8.phpt    |  2 +-
+ .../general_functions/ghsa-wxf2-5vpc-9r32-win32-dbcs.phpt    |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-win32.phpt   |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32.phpt         |  2 +-
+ 11 files changed, 16 insertions(+), 16 deletions(-)
+
+diff --git a/ext/opcache/tests/gh24319_001.phpt b/ext/opcache/tests/gh24319_001.phpt
+index c7cc02c..4c4153b 100644
+--- a/ext/opcache/tests/gh24319_001.phpt
++++ b/ext/opcache/tests/gh24319_001.phpt
+@@ -16,7 +16,7 @@ covers protected shared-memory reads.
+ if (!extension_loaded('Zend OPcache')) die('skip opcache extension not available');
+ if (!extension_loaded('pcntl')) die('skip pcntl extension not available');
+ if (getenv('SKIP_SLOW_TESTS')) die('skip slow test');
+-if (PHP_OS_FAMILY === 'Windows') die('skip Unix symlinks required');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip Unix symlinks required');
+ if (!function_exists('stream_socket_pair')) die('skip stream_socket_pair required');
+ ?>
+ --INI--
+diff --git a/ext/opcache/tests/gh24319_002.phpt b/ext/opcache/tests/gh24319_002.phpt
+index 976c157..cf25200 100644
+--- a/ext/opcache/tests/gh24319_002.phpt
++++ b/ext/opcache/tests/gh24319_002.phpt
+@@ -10,7 +10,7 @@ memory is enabled to ensure that read-side atomic operations do not write.
+ --SKIPIF--
+ <?php
+ if (!extension_loaded('Zend OPcache')) die('skip opcache extension not available');
+-if (PHP_OS_FAMILY === 'Windows') die('skip Unix symlinks required');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip Unix symlinks required');
+ ?>
+ --INI--
+ opcache.enable=1
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
+index 35f0b9b..be669d9 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (neutralize multibyte shell syntax before a locale-aware shell)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
+ if (!setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk')) die('skip zh_CN.GBK locale not available');
+ if (!is_executable('/bin/bash')) die('skip /bin/bash not available');
+ /* BSD libc accepts any GBK trail byte, so a GBK shell swallows the escape and fails closed */
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+index 59c11b5..07dc7d8 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (a libc that accepts any trail byte and its shell read the same characters)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
+ if (!setlocale(LC_CTYPE, 'ja_JP.eucJP', 'ja_JP.EUC-JP')) die('skip ja_JP.eucJP locale not available');
+ if (!setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk')) die('skip zh_CN.GBK locale not available');
+ if (!is_executable('/bin/bash')) die('skip /bin/bash not available');
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt
+index 961fabc..27c2278 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt
+@@ -4,8 +4,8 @@ GHSA-8w5p-3fr7-83xp (ambiguous multibyte shell syntax is neutralized on every pl
+ <?php
+ /* Windows splits characters by the command decoder, not the C runtime locale.
+  * See ghsa-wxf2-5vpc-9r32-win32.phpt. */
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
+-$locales = PHP_OS_FAMILY === 'Windows'
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
++$locales = substr(PHP_OS, 0, 3) === 'WIN'
+     ? ['.936', 'Chinese_China.936']
+     : ['zh_CN.GBK', 'zh_CN.gbk'];
+ foreach ($locales as $locale) {
+@@ -17,7 +17,7 @@ die('skip GBK locale not available');
+ ?>
+ --FILE--
+ <?php
+-$locales = PHP_OS_FAMILY === 'Windows'
++$locales = substr(PHP_OS, 0, 3) === 'WIN'
+     ? ['.936', 'Chinese_China.936']
+     : ['zh_CN.GBK', 'zh_CN.gbk'];
+ foreach ($locales as $locale) {
+@@ -28,7 +28,7 @@ foreach ($locales as $locale) {
+ 
+ $cmdMetacharacters = ['|', '`', '\\', '^', '{', '}', '~', '%', '!', '"', "'"];
+ foreach ($cmdMetacharacters as $meta) {
+-    if (PHP_OS_FAMILY !== 'Windows' && ($meta === '%' || $meta === '!')) {
++    if (substr(PHP_OS, 0, 3) !== 'WIN' && ($meta === '%' || $meta === '!')) {
+         echo bin2hex($meta), ": not shell syntax\n";
+         continue;
+     }
+@@ -37,11 +37,11 @@ foreach ($cmdMetacharacters as $meta) {
+ }
+ 
+ /* Some libc implementations accept the shell's quote delimiter as a trail byte. */
+-$delimiter = PHP_OS_FAMILY === 'Windows' ? '"' : "'";
++$delimiter = substr(PHP_OS, 0, 3) === 'WIN' ? '"' : "'";
+ $input = "\x81" . $delimiter;
+ echo 'arg delimiter: ', (strpos(escapeshellarg($input), $input) !== false) ? 'RAW' : 'safe', "\n";
+ foreach (['%', '!', '\\'] as $meta) {
+-    if (PHP_OS_FAMILY !== 'Windows') {
++    if (substr(PHP_OS, 0, 3) !== 'WIN') {
+         echo 'arg ', bin2hex($meta), ": not shell syntax\n";
+         continue;
+     }
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
+index d406854..ecfb28a 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (digit after UTF-8 cannot start a GB18030 character that takes shell syntax)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
+ if (!setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8')) die('skip C.UTF-8 locale not available');
+ if (!setlocale(LC_CTYPE, 'zh_CN.GB18030', 'zh_CN.gb18030')) die('skip zh_CN.GB18030 locale not available');
+ if (!is_executable('/bin/bash')) die('skip /bin/bash not available');
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
+index 39fe58a..14aaab3 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (shell metacharacter after UTF-8 cannot use its escape as a GBK trail byte)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
+ if (!setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8')) die('skip C.UTF-8 locale not available');
+ if (!setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk')) die('skip zh_CN.GBK locale not available');
+ if (!is_executable('/bin/bash')) die('skip /bin/bash not available');
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-utf8.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-utf8.phpt
+index 63108df..7bca8f9 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-utf8.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-utf8.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (UTF-8 text is kept and means the same to the shell)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
+ if (!setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8', 'en_US.UTF-8', 'en_US.utf8')) die('skip UTF-8 locale not available');
+ ?>
+ --FILE--
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32-dbcs.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32-dbcs.phpt
+index 95af809..7e81132 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32-dbcs.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32-dbcs.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (UTF-8 mode uses only UTF-8 for commands on a double-byte ANSI code page)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY !== 'Windows') die('skip only for Windows');
++if (substr(PHP_OS, 0, 3) !== 'WIN') die('skip only for Windows');
+ if (!sapi_windows_cp_is_utf8()) die('skip needs UTF-8 mode');
+ if (!in_array(sapi_windows_cp_get('ansi'), [932, 936, 949, 950], true)) {
+     die('skip needs a double-byte ANSI code page');
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32.phpt
+index a1b9364..9e8429c 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-win32.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (Windows splits characters exactly as the command decoder does)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY !== 'Windows') die('skip only for Windows');
++if (substr(PHP_OS, 0, 3) !== 'WIN') die('skip only for Windows');
+ ?>
+ --FILE--
+ <?php
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.phpt
+index d67929a..273c6de 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.phpt
+@@ -2,7 +2,7 @@
+ GHSA-8w5p-3fr7-83xp (neutralize multibyte shell syntax before a byte-oriented shell)
+ --SKIPIF--
+ <?php
+-if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
++if (substr(PHP_OS, 0, 3) === 'WIN') die('skip not for Windows');
+ if (!setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk')) die('skip zh_CN.GBK locale not available');
+ ?>
+ --FILE--

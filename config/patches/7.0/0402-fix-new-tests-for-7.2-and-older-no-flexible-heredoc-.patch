@@ -1,0 +1,702 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:00:51 +0100
+Subject: fix new tests for 7.2 and older (no flexible heredoc,
+ no trailing commas in calls)
+
+(cherry picked from commit c5cd458519d40181fb59b45c27b0934a6a80c287)
+(cherry picked from commit d371960f0d84525c95060c9d3f3eb7d9ac93d003)
+---
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt  | 33 +++++-----
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt            | 33 +++++-----
+ sapi/apache2handler/tests/error-document.phpt      |  7 ++-
+ .../tests/ghsa-6mvj-rw88-vq2q-body-script.phpt     | 16 ++---
+ .../tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt    | 14 +++--
+ .../tests/ghsa-6mvj-rw88-vq2q-cache.phpt           | 32 +++++-----
+ .../tests/ghsa-6mvj-rw88-vq2q-header.phpt          | 20 +++---
+ .../tests/ghsa-6mvj-rw88-vq2q-late-body.phpt       | 15 ++---
+ .../tests/include-ssi-compile-error.phpt           | 43 +++++++------
+ .../tests/include-ssi-fatal-error.phpt             | 28 +++++----
+ sapi/apache2handler/tests/include-ssi-virtual.phpt | 31 ++++-----
+ sapi/apache2handler/tests/include-ssi.phpt         | 38 ++++++-----
+ .../tests/virtual-client-disconnect.phpt           | 23 +++----
+ sapi/apache2handler/tests/virtual-fatal-error.phpt | 73 ++++++++++++----------
+ .../tests/virtual-fatal-variables.phpt             | 42 +++++++------
+ sapi/apache2handler/tests/virtual.phpt             | 31 ++++-----
+ 16 files changed, 257 insertions(+), 222 deletions(-)
+
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+index cf42dc9..2727c13 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+@@ -18,22 +18,23 @@ function server(int $n): void
+ 
+     $file = __DIR__ . '/GHSA-2j6r-mvv5-p6pf-attrgroup.wsdl';
+     file_put_contents($file, <<<WSDL
+-    <?xml version="1.0"?>
+-    <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:test">
+-     <types>
+-      <xsd:schema targetNamespace="urn:test" xmlns="http://www.w3.org/2001/XMLSchema">
+-       $groups
+-       <element name="root"><complexType><attributeGroup ref="tns:A1"/></complexType></element>
+-      </xsd:schema>
+-     </types>
+-     <message name="m"><part name="p" element="tns:root"/></message>
+-     <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
+-     <binding name="b" type="tns:pt"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+-      <operation name="op"><soap:operation soapAction=""/><input><soap:body use="literal"/></input></operation>
+-     </binding>
+-     <service name="s"><port name="p1" binding="tns:b"><soap:address location="http://localhost/x"/></port></service>
+-    </definitions>
+-    WSDL);
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:test">
++ <types>
++  <xsd:schema targetNamespace="urn:test" xmlns="http://www.w3.org/2001/XMLSchema">
++   $groups
++   <element name="root"><complexType><attributeGroup ref="tns:A1"/></complexType></element>
++  </xsd:schema>
++ </types>
++ <message name="m"><part name="p" element="tns:root"/></message>
++ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
++ <binding name="b" type="tns:pt"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
++  <operation name="op"><soap:operation soapAction=""/><input><soap:body use="literal"/></input></operation>
++ </binding>
++ <service name="s"><port name="p1" binding="tns:b"><soap:address location="http://localhost/x"/></port></service>
++</definitions>
++WSDL
++    );
+ 
+     new SoapServer($file);
+     echo "$n attributeGroups: loaded\n";
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+index 207a77c..ab3fdf1 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+@@ -42,22 +42,23 @@ $cases = [
+ 
+ foreach ($cases as $name => $groups) {
+     file_put_contents($file, <<<WSDL
+-    <?xml version="1.0"?>
+-    <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:test">
+-     <types>
+-      <xsd:schema targetNamespace="urn:test" xmlns="http://www.w3.org/2001/XMLSchema">
+-       $groups
+-       <element name="root"><complexType><group ref="tns:g1"/></complexType></element>
+-      </xsd:schema>
+-     </types>
+-     <message name="m"><part name="p" element="tns:root"/></message>
+-     <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
+-     <binding name="b" type="tns:pt"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+-      <operation name="op"><soap:operation soapAction=""/><input><soap:body use="literal"/></input></operation>
+-     </binding>
+-     <service name="s"><port name="p1" binding="tns:b"><soap:address location="http://localhost/x"/></port></service>
+-    </definitions>
+-    WSDL);
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:test">
++ <types>
++  <xsd:schema targetNamespace="urn:test" xmlns="http://www.w3.org/2001/XMLSchema">
++   $groups
++   <element name="root"><complexType><group ref="tns:g1"/></complexType></element>
++  </xsd:schema>
++ </types>
++ <message name="m"><part name="p" element="tns:root"/></message>
++ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
++ <binding name="b" type="tns:pt"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
++  <operation name="op"><soap:operation soapAction=""/><input><soap:body use="literal"/></input></operation>
++ </binding>
++ <service name="s"><port name="p1" binding="tns:b"><soap:address location="http://localhost/x"/></port></service>
++</definitions>
++WSDL
++    );
+ 
+     echo "$name: ";
+     try {
+diff --git a/sapi/apache2handler/tests/error-document.phpt b/sapi/apache2handler/tests/error-document.phpt
+index 02327d6..f48b741 100644
+--- a/sapi/apache2handler/tests/error-document.phpt
++++ b/sapi/apache2handler/tests/error-document.phpt
+@@ -13,9 +13,10 @@ EOT;
+ 
+ $code = [
+     'error.php' => <<<EOT
+-    <?php
+-    echo "Error \$_SERVER[REDIRECT_STATUS] \$_SERVER[REDIRECT_URL]\n";
+-    EOT,
++<?php
++echo "Error \$_SERVER[REDIRECT_STATUS] \$_SERVER[REDIRECT_URL]\n";
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt
+index 67ee431..4904421 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt
+@@ -16,14 +16,16 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    var_dump(file_get_contents('php://input'));
+-    echo "after\n";
+-    EOT,
++<?php
++var_dump(file_get_contents('php://input'));
++echo "after\n";
++EOT
++    ,
+     'error.php' => <<<EOT
+-    <?php
+-    echo "Error \$_SERVER[REDIRECT_STATUS]\n";
+-    EOT,
++<?php
++echo "Error \$_SERVER[REDIRECT_STATUS]\n";
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt
+index 3dff47c..255016b 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt
+@@ -13,13 +13,15 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    echo "Test\n";
+-    EOT,
++<?php
++echo "Test\n";
++EOT
++    ,
+     'error.php' => <<<EOT
+-    <?php
+-    echo "Error \$_SERVER[REDIRECT_STATUS]\n";
+-    EOT,
++<?php
++echo "Error \$_SERVER[REDIRECT_STATUS]\n";
++EOT
++    ,
+ ];
+ 
+ $multipart = "--boundary\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nvalue";
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-cache.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-cache.phpt
+index 701eda6..7766377 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-cache.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-cache.phpt
+@@ -21,22 +21,24 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    if (isset(\$_SERVER['HTTP_IF_NONE_MATCH'])) {
+-        http_response_code(304);
+-        header('Cache-Control: no-store');
+-        flush();
+-        file_get_contents('php://input');
+-        exit;
+-    }
+-    header('ETag: "test"');
+-    header('Cache-Control: max-age=0');
+-    echo "fresh\n";
+-    EOT,
++<?php
++if (isset(\$_SERVER['HTTP_IF_NONE_MATCH'])) {
++    http_response_code(304);
++    header('Cache-Control: no-store');
++    flush();
++    file_get_contents('php://input');
++    exit;
++}
++header('ETag: "test"');
++header('Cache-Control: max-age=0');
++echo "fresh\n";
++EOT
++    ,
+     'pipelined.php' => <<<EOT
+-    <?php
+-    echo "pipelined\n";
+-    EOT,
++<?php
++echo "pipelined\n";
++EOT
++    ,
+ ];
+ 
+ $pipelined = "GET /pipelined.php HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt
+index 1ed59dd..ff5387c 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt
+@@ -13,16 +13,18 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    header('X-Test: ' . chr(1));
+-    echo "before\n";
+-    flush();
+-    echo "after\n";
+-    EOT,
++<?php
++header('X-Test: ' . chr(1));
++echo "before\n";
++flush();
++echo "after\n";
++EOT
++    ,
+     'error.php' => <<<EOT
+-    <?php
+-    echo "Error \$_SERVER[REDIRECT_STATUS]\n";
+-    EOT,
++<?php
++echo "Error \$_SERVER[REDIRECT_STATUS]\n";
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt
+index 5101e34..0e5270b 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt
+@@ -13,13 +13,14 @@ ErrorDocument 413 /error.php
+ EOT;
+ $code = [
+     'index.php' => <<<'EOT'
+-    <?php
+-    ignore_user_abort(true);
+-    http_response_code((int) $_GET['status']);
+-    flush();
+-    file_get_contents('php://input');
+-    echo 'late-output';
+-    EOT,
++<?php
++ignore_user_abort(true);
++http_response_code((int) $_GET['status']);
++flush();
++file_get_contents('php://input');
++echo 'late-output';
++EOT
++    ,
+     'error.php' => '<?php file_put_contents(__DIR__ . "/error-ran", "yes"); echo "error";',
+ ];
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/include-ssi-compile-error.phpt b/sapi/apache2handler/tests/include-ssi-compile-error.phpt
+index e188c70..61fba5e 100644
+--- a/sapi/apache2handler/tests/include-ssi-compile-error.phpt
++++ b/sapi/apache2handler/tests/include-ssi-compile-error.phpt
+@@ -23,28 +23,31 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    function declared() {}
+-    function render() {
+-        echo "before\n";
+-        // The output is not buffered by the server so the script is included while it is written.
+-        echo str_repeat('A', 9000) . '<!--#include virtual="/redeclare.php" -->' . str_repeat('B', 9000) . "\n";
+-        include __DIR__ . '/included.php';
+-        echo "after\n";
+-    }
+-    render();
+-    EOT,
++<?php
++function declared() {}
++function render() {
++    echo "before\n";
++    // The output is not buffered by the server so the script is included while it is written.
++    echo str_repeat('A', 9000) . '<!--#include virtual="/redeclare.php" -->' . str_repeat('B', 9000) . "\n";
++    include __DIR__ . '/included.php';
++    echo "after\n";
++}
++render();
++EOT
++    ,
+     'redeclare.php' => <<<EOT
+-    <?php
+-    function declared() {}
+-    echo "redeclare\n";
+-    EOT,
++<?php
++function declared() {}
++echo "redeclare\n";
++EOT
++    ,
+     'included.php' => <<<EOT
+-    <?php
+-    // The variable needs the symbol table of the including function.
+-    \$included = "included\n";
+-    echo \$included;
+-    EOT,
++<?php
++// The variable needs the symbol table of the including function.
++\$included = "included\n";
++echo \$included;
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/include-ssi-fatal-error.phpt b/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+index fb75faa..64d85c3 100644
+--- a/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
++++ b/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+@@ -23,20 +23,22 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    register_shutdown_function(function () {
+-        echo "shutdown\n";
+-    });
+-    echo "before\n";
+-    // The output is not buffered by the server so the script is included while it is written.
+-    echo str_repeat('A', 9000) . '<!--#include virtual="/fatal.php" -->' . str_repeat('B', 9000) . "\n";
+-    echo "after\n";
+-    EOT,
++<?php
++register_shutdown_function(function () {
++    echo "shutdown\n";
++});
++echo "before\n";
++// The output is not buffered by the server so the script is included while it is written.
++echo str_repeat('A', 9000) . '<!--#include virtual="/fatal.php" -->' . str_repeat('B', 9000) . "\n";
++echo "after\n";
++EOT
++    ,
+     'fatal.php' => <<<EOT
+-    <?php
+-    echo "fatal\n";
+-    trigger_error('fatal', E_USER_ERROR);
+-    EOT,
++<?php
++echo "fatal\n";
++trigger_error('fatal', E_USER_ERROR);
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/include-ssi-virtual.phpt b/sapi/apache2handler/tests/include-ssi-virtual.phpt
+index 92332ee..029fb51 100644
+--- a/sapi/apache2handler/tests/include-ssi-virtual.phpt
++++ b/sapi/apache2handler/tests/include-ssi-virtual.phpt
+@@ -22,22 +22,25 @@ EOT;
+ 
+ $code = [
+     'page.shtml' => <<<EOT
+-    page
+-    <!--#include virtual="/included.php" -->
+-    end
+-    EOT . "\n",
++page
++<!--#include virtual="/included.php" -->
++end
++EOT
++     . "\n",
+     'included.php' => <<<EOT
+-    <?php
+-    echo "before\n";
+-    virtual('/static.txt');
+-    echo "between\n";
+-    virtual('/child.php');
+-    echo "after\n";
+-    EOT,
++<?php
++echo "before\n";
++virtual('/static.txt');
++echo "between\n";
++virtual('/child.php');
++echo "after\n";
++EOT
++    ,
+     'child.php' => <<<EOT
+-    <?php
+-    echo "child\n";
+-    EOT,
++<?php
++echo "child\n";
++EOT
++    ,
+     'static.txt' => "static\n",
+ ];
+ 
+diff --git a/sapi/apache2handler/tests/include-ssi.phpt b/sapi/apache2handler/tests/include-ssi.phpt
+index e31f3de..86586e4 100644
+--- a/sapi/apache2handler/tests/include-ssi.phpt
++++ b/sapi/apache2handler/tests/include-ssi.phpt
+@@ -22,26 +22,30 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    echo "before\n";
+-    virtual('/page.shtml');
+-    echo "after\n";
+-    EOT,
++<?php
++echo "before\n";
++virtual('/page.shtml');
++echo "after\n";
++EOT
++    ,
+     'filtered.php' => <<<EOT
+-    <?php
+-    echo "before\n";
+-    echo '<!--#include virtual="/included.php" -->';
+-    flush();
+-    echo "after\n";
+-    EOT,
++<?php
++echo "before\n";
++echo '<!--#include virtual="/included.php" -->';
++flush();
++echo "after\n";
++EOT
++    ,
+     'page.shtml' => <<<EOT
+-    page
+-    <!--#include virtual="/included.php" -->
+-    EOT . "\n",
++page
++<!--#include virtual="/included.php" -->
++EOT
++     . "\n",
+     'included.php' => <<<EOT
+-    <?php
+-    echo "included\n";
+-    EOT,
++<?php
++echo "included\n";
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/virtual-client-disconnect.phpt b/sapi/apache2handler/tests/virtual-client-disconnect.phpt
+index f3a02fb..ef0ba59 100644
+--- a/sapi/apache2handler/tests/virtual-client-disconnect.phpt
++++ b/sapi/apache2handler/tests/virtual-client-disconnect.phpt
+@@ -9,18 +9,19 @@ include "skipif.inc"; ?>
+ require_once "tester.inc";
+ $code = [
+     'index.php' => <<<'EOT'
+-    <?php
+-    ignore_user_abort(true);
+-    echo str_repeat('A', 65536);
++<?php
++ignore_user_abort(true);
++echo str_repeat('A', 65536);
++flush();
++usleep(300000);
++for ($i = 0; $i < 32; $i++) {
++    echo str_repeat('B', 65536);
+     flush();
+-    usleep(300000);
+-    for ($i = 0; $i < 32; $i++) {
+-        echo str_repeat('B', 65536);
+-        flush();
+-    }
+-    $result = virtual('/child.php');
+-    file_put_contents(__DIR__ . '/result', json_encode([$result, connection_aborted()]));
+-    EOT,
++}
++$result = virtual('/child.php');
++file_put_contents(__DIR__ . '/result', json_encode([$result, connection_aborted()]));
++EOT
++    ,
+     'child.php' => '<?php file_put_contents(__DIR__ . "/child-ran", "yes");',
+ ];
+ $tester = new Apache2Handler\Tester('', $code);
+diff --git a/sapi/apache2handler/tests/virtual-fatal-error.phpt b/sapi/apache2handler/tests/virtual-fatal-error.phpt
+index d997ed1..a1a58fb 100644
+--- a/sapi/apache2handler/tests/virtual-fatal-error.phpt
++++ b/sapi/apache2handler/tests/virtual-fatal-error.phpt
+@@ -13,45 +13,50 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    function deep(\$depth, \$fatal) {
+-        \$a = \$b = \$c = \$d = \$e = \$depth;
+-        if (\$depth) {
+-            return deep(\$depth - 1, \$fatal);
+-        }
+-        if (\$fatal) {
+-            trigger_error('fatal', E_USER_ERROR);
+-        }
++<?php
++function deep(\$depth, \$fatal) {
++    \$a = \$b = \$c = \$d = \$e = \$depth;
++    if (\$depth) {
++        return deep(\$depth - 1, \$fatal);
+     }
+-    register_shutdown_function(function () {
+-        echo "shutdown\n";
+-    });
+-    echo "before\n";
+-    virtual('/' . (\$_GET['include'] ?? 'fatal') . '.php');
+-    deep(20000, false);
+-    echo "after\n";
+-    EOT,
++    if (\$fatal) {
++        trigger_error('fatal', E_USER_ERROR);
++    }
++}
++register_shutdown_function(function () {
++    echo "shutdown\n";
++});
++echo "before\n";
++virtual('/' . (\$_GET['include'] ?? 'fatal') . '.php');
++deep(20000, false);
++echo "after\n";
++EOT
++    ,
+     'fatal.php' => <<<EOT
+-    <?php
+-    echo "fatal\n";
+-    deep(20000, true);
+-    EOT,
++<?php
++echo "fatal\n";
++deep(20000, true);
++EOT
++    ,
+     'nested.php' => <<<EOT
+-    <?php
+-    echo "nested\n";
+-    virtual('/fatal.php');
+-    deep(20000, false);
+-    echo "nested after\n";
+-    EOT,
++<?php
++echo "nested\n";
++virtual('/fatal.php');
++deep(20000, false);
++echo "nested after\n";
++EOT
++    ,
+     'invalid.php' => <<<EOT
+-    <?php
+-    function deep() {}
+-    echo "invalid\n";
+-    EOT,
++<?php
++function deep() {}
++echo "invalid\n";
++EOT
++    ,
+     'success.php' => <<<EOT
+-    <?php
+-    echo "success\n";
+-    EOT,
++<?php
++echo "success\n";
++EOT
++    ,
+ ];
+ 
+ $tester = new Apache2Handler\Tester($cfg, $code);
+diff --git a/sapi/apache2handler/tests/virtual-fatal-variables.phpt b/sapi/apache2handler/tests/virtual-fatal-variables.phpt
+index a30ffca..32bba2d 100644
+--- a/sapi/apache2handler/tests/virtual-fatal-variables.phpt
++++ b/sapi/apache2handler/tests/virtual-fatal-variables.phpt
+@@ -13,27 +13,29 @@ EOT;
+ 
+ $code = [
+     'index.php' => <<<'PHP'
+-    <?php
+-    class Box { public $data; }
+-    function render() {
+-        $text = str_repeat('V', 24);
+-        echo "before\n";
+-        virtual('/fatal.php');
+-        $replacement = new Box;
+-        $replacement->data = 42;
+-        $text[16] = chr(123);
+-        echo "after:{$replacement->data}\n";
+-    }
+-    register_shutdown_function(function () {
+-        echo "shutdown\n";
+-    });
+-    render();
+-    PHP,
++<?php
++class Box { public $data; }
++function render() {
++    $text = str_repeat('V', 24);
++    echo "before\n";
++    virtual('/fatal.php');
++    $replacement = new Box;
++    $replacement->data = 42;
++    $text[16] = chr(123);
++    echo "after:{$replacement->data}\n";
++}
++register_shutdown_function(function () {
++    echo "shutdown\n";
++});
++render();
++PHP
++    ,
+     'fatal.php' => <<<'PHP'
+-    <?php
+-    $text = null;
+-    trigger_error('fatal', E_USER_ERROR);
+-    PHP,
++<?php
++$text = null;
++trigger_error('fatal', E_USER_ERROR);
++PHP
++    ,
+     'health.php' => '<?php echo "ok\n";',
+ ];
+ 
+diff --git a/sapi/apache2handler/tests/virtual.phpt b/sapi/apache2handler/tests/virtual.phpt
+index d0bcad4..24ba1a2 100644
+--- a/sapi/apache2handler/tests/virtual.phpt
++++ b/sapi/apache2handler/tests/virtual.phpt
+@@ -9,22 +9,25 @@ require_once "tester.inc";
+ 
+ $code = [
+     'index.php' => <<<EOT
+-    <?php
+-    echo "before\n";
+-    var_dump(virtual('/included.php'));
+-    var_dump(virtual('/exit.php'));
+-    var_dump(virtual('/static.txt'));
+-    echo "after\n";
+-    EOT,
++<?php
++echo "before\n";
++var_dump(virtual('/included.php'));
++var_dump(virtual('/exit.php'));
++var_dump(virtual('/static.txt'));
++echo "after\n";
++EOT
++    ,
+     'included.php' => <<<EOT
+-    <?php
+-    echo "included\n";
+-    EOT,
++<?php
++echo "included\n";
++EOT
++    ,
+     'exit.php' => <<<EOT
+-    <?php
+-    echo "exit\n";
+-    exit;
+-    EOT,
++<?php
++echo "exit\n";
++exit;
++EOT
++    ,
+     'static.txt' => "static\n",
+ ];
+ 

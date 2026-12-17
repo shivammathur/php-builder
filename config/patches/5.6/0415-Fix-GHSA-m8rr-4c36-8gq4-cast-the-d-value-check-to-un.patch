@@ -1,0 +1,71 @@
+From: Jamal Tantaoui <jamal@tantaoui.com>
+Date: Thu, 19 Nov 2026 20:09:47 +0100
+Subject: Fix GHSA-m8rr-4c36-8gq4: cast the -d value check to unsigned char
+
+From PHP 8.2, the value of -d options is checked in main/php_ini_builder.c,
+where the official fix a38418777f65780d9d622197677e90567690fc07 casts it:
+isalnum((unsigned char)*val). Before 8.2 the same check is duplicated in the
+CLI, CGI, FPM and phpdbg SAPIs, which the backport left uncast.
+
+(cherry picked from commit b4212dd486848d2c7fcef3ea0844b62bfd119ec8)
+(cherry picked from commit 3d9cbd8a454adc251aa051b65766678ab961104e)
+(cherry picked from commit b9c22837d98f638d2543d3a57daf3bf2154c1ad9)
+---
+ sapi/cgi/cgi_main.c     | 2 +-
+ sapi/cli/php_cli.c      | 2 +-
+ sapi/fpm/fpm/fpm_main.c | 2 +-
+ sapi/phpdbg/phpdbg.c    | 2 +-
+ 4 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/sapi/cgi/cgi_main.c b/sapi/cgi/cgi_main.c
+index 575e5dc..988ac25 100644
+--- a/sapi/cgi/cgi_main.c
++++ b/sapi/cgi/cgi_main.c
+@@ -1874,7 +1874,7 @@ int main(int argc, char *argv[])
+ 
+ 				if ((val = strchr(php_optarg, '='))) {
+ 					val++;
+-					if (!isalnum(*val) && *val != '"' && *val != '\'' && *val != '\0') {
++					if (!isalnum((unsigned char)*val) && *val != '"' && *val != '\'' && *val != '\0') {
+ 						cgi_sapi_module.ini_entries = realloc(cgi_sapi_module.ini_entries, ini_entries_len + len + sizeof("\"\"\n\0"));
+ 						memcpy(cgi_sapi_module.ini_entries + ini_entries_len, php_optarg, (val - php_optarg));
+ 						ini_entries_len += (val - php_optarg);
+diff --git a/sapi/cli/php_cli.c b/sapi/cli/php_cli.c
+index ce850b9..4534fdd 100644
+--- a/sapi/cli/php_cli.c
++++ b/sapi/cli/php_cli.c
+@@ -1289,7 +1289,7 @@ int main(int argc, char *argv[])
+ 
+ 				if ((val = strchr(php_optarg, '='))) {
+ 					val++;
+-					if (!isalnum(*val) && *val != '"' && *val != '\'' && *val != '\0') {
++					if (!isalnum((unsigned char)*val) && *val != '"' && *val != '\'' && *val != '\0') {
+ 						ini_entries = realloc(ini_entries, ini_entries_len + len + sizeof("\"\"\n\0"));
+ 						memcpy(ini_entries + ini_entries_len, php_optarg, (val - php_optarg));
+ 						ini_entries_len += (val - php_optarg);
+diff --git a/sapi/fpm/fpm/fpm_main.c b/sapi/fpm/fpm/fpm_main.c
+index eba8fe1..5f17ef4 100644
+--- a/sapi/fpm/fpm/fpm_main.c
++++ b/sapi/fpm/fpm/fpm_main.c
+@@ -1682,7 +1682,7 @@ int main(int argc, char *argv[])
+ 
+ 				if ((val = strchr(php_optarg, '='))) {
+ 					val++;
+-					if (!isalnum(*val) && *val != '"' && *val != '\'' && *val != '\0') {
++					if (!isalnum((unsigned char)*val) && *val != '"' && *val != '\'' && *val != '\0') {
+ 						cgi_sapi_module.ini_entries = realloc(cgi_sapi_module.ini_entries, ini_entries_len + len + sizeof("\"\"\n\0"));
+ 						memcpy(cgi_sapi_module.ini_entries + ini_entries_len, php_optarg, (val - php_optarg));
+ 						ini_entries_len += (val - php_optarg);
+diff --git a/sapi/phpdbg/phpdbg.c b/sapi/phpdbg/phpdbg.c
+index e414f0b..c787ab5 100644
+--- a/sapi/phpdbg/phpdbg.c
++++ b/sapi/phpdbg/phpdbg.c
+@@ -1092,7 +1092,7 @@ phpdbg_main:
+ 
+ 				if ((val = strchr(php_optarg, '='))) {
+ 				  val++;
+-				  if (!isalnum(*val) && *val != '"' && *val != '\'' && *val != '\0') {
++				  if (!isalnum((unsigned char)*val) && *val != '"' && *val != '\'' && *val != '\0') {
+ 					  ini_entries = realloc(ini_entries, ini_entries_len + len + sizeof("\"\"\n\0"));
+ 					  memcpy(ini_entries + ini_entries_len, php_optarg, (val - php_optarg));
+ 					  ini_entries_len += (val - php_optarg);

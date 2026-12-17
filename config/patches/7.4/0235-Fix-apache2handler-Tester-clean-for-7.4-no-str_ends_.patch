@@ -1,0 +1,21 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 18:57:38 +0100
+Subject: Fix apache2handler Tester::clean() for 7.4 (no str_ends_with())
+
+---
+ sapi/apache2handler/tests/tester.inc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index 5d307f7..326d9de 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -124,7 +124,7 @@ class Tester
+     static public function clean($backTraceIndex = 1)
+     {
+         $filePrefix = self::getCallerFileName($backTraceIndex);
+-        if (str_ends_with($filePrefix, 'clean.')) {
++        if (substr($filePrefix, -6) === 'clean.') {
+             $filePrefix = substr($filePrefix, 0, -6);
+         }
+ 

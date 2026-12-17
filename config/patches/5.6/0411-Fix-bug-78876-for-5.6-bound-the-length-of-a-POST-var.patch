@@ -1,0 +1,44 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Tue, 24 Nov 2026 13:10:07 +0100
+Subject: Fix bug #78876 for 5.6: bound the length of a POST variable
+
+multipart_buffer_read_body() keeps unsigned int lengths, so
+total_bytes + read_bytes + 1 wrapped at 4 GiB on 64-bit builds and
+memcpy() wrote past the reallocated buffer. A value that would exceed
+INT_MAX bytes, the largest PHP 5 string, is now discarded with a
+warning, and the rest of its part is still read.
+
+(cherry picked from commit 044c2f7a2cf00707b5c1fcc7624948701bb06e81)
+---
+ main/rfc1867.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/main/rfc1867.c b/main/rfc1867.c
+index 2aa57da..4c03854 100644
+--- a/main/rfc1867.c
++++ b/main/rfc1867.c
+@@ -672,8 +672,24 @@ static char *multipart_buffer_read_body(multipart_buffer *self, unsigned int *le
+ {
+ 	char buf[FILLUNIT], *out=NULL;
+ 	unsigned int total_bytes=0, read_bytes=0;
++	int too_long = 0;
+ 
+ 	while((read_bytes = multipart_buffer_read(self, buf, sizeof(buf), NULL TSRMLS_CC))) {
++		if (too_long) {
++			continue;
++		}
++		/* PHP 5 strings hold at most INT_MAX bytes, and total_bytes + read_bytes + 1 must not wrap:
++		 * drop the value, but read the rest of the part so that the next one is parsed */
++		if (read_bytes > (unsigned int)INT_MAX - 1 - total_bytes) {
++			php_error_docref(NULL TSRMLS_CC, E_WARNING, "POST variable value too long, value discarded");
++			too_long = 1;
++			if (out) {
++				efree(out);
++				out = NULL;
++			}
++			total_bytes = 0;
++			continue;
++		}
+ 		out = erealloc(out, total_bytes + read_bytes + 1);
+ 		memcpy(out + total_bytes, buf, read_bytes);
+ 		total_bytes += read_bytes;

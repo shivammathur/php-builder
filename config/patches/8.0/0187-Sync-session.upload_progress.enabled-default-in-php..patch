@@ -1,0 +1,57 @@
+From: Kamil Tekiela <tekiela246@gmail.com>
+Date: Thu, 26 Nov 2026 15:48:24 +0000
+Subject: Sync `session.upload_progress.enabled` default in
+ `php.ini-{development,production}` (#25743)
+
+Co-authored-by: Jorg Adam Sowa <jorg.sowa@gmail.com>
+(cherry picked from commit f3e0496e5afa6887cad28a65fc5ba66f2742dcbd)
+(cherry picked from commit cfbdb83950577d5b9af314e89358330ff2254de7)
+---
+ php.ini-development | 11 ++++++-----
+ php.ini-production  | 11 ++++++-----
+ 2 files changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/php.ini-development b/php.ini-development
+index c63d81a..93a1921 100644
+--- a/php.ini-development
++++ b/php.ini-development
+@@ -1523,11 +1523,12 @@ session.trans_sid_tags = "a=href,area=href,frame=src,form="
+ session.sid_bits_per_character = 5
+ 
+ ; Enable upload progress tracking in $_SESSION
+-; Default Value: On
+-; Development Value: On
+-; Production Value: On
+-; http://php.net/session.upload-progress.enabled
+-;session.upload_progress.enabled = On
++; When On, session INI settings cannot be changed at runtime.
++; Default Value: Off
++; Development Value: Off
++; Production Value: Off
++; https://php.net/session.upload-progress.enabled
++;session.upload_progress.enabled = Off
+ 
+ ; Cleanup the progress information as soon as all POST data has been read
+ ; (i.e. upload completed).
+diff --git a/php.ini-production b/php.ini-production
+index d1da13c..45edc27 100644
+--- a/php.ini-production
++++ b/php.ini-production
+@@ -1519,11 +1519,12 @@ session.trans_sid_tags = "a=href,area=href,frame=src,form="
+ session.sid_bits_per_character = 5
+ 
+ ; Enable upload progress tracking in $_SESSION
+-; Default Value: On
+-; Development Value: On
+-; Production Value: On
+-; http://php.net/session.upload-progress.enabled
+-;session.upload_progress.enabled = On
++; When On, session INI settings cannot be changed at runtime.
++; Default Value: Off
++; Development Value: Off
++; Production Value: Off
++; https://php.net/session.upload-progress.enabled
++;session.upload_progress.enabled = Off
+ 
+ ; Cleanup the progress information as soon as all POST data has been read
+ ; (i.e. upload completed).

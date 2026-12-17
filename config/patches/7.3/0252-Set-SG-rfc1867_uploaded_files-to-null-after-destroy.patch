@@ -1,0 +1,23 @@
+From: =?utf-8?q?K=C3=A9vin_Dunglas?= <kevin@dunglas.fr>
+Date: Fri, 7 Jun 2024 18:09:23 +0200
+Subject: Set SG(rfc1867_uploaded_files) to null after destroy
+
+Closes GH-14499
+
+(cherry picked from commit c47d357db57d312b12b5a1645b61bab848163b82)
+---
+ main/rfc1867.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/main/rfc1867.c b/main/rfc1867.c
+index e59e85e..543f51c 100644
+--- a/main/rfc1867.c
++++ b/main/rfc1867.c
+@@ -209,6 +209,7 @@ PHPAPI void destroy_uploaded_files_hash(void) /* {{{ */
+ 	zend_hash_apply(SG(rfc1867_uploaded_files), unlink_filename);
+ 	zend_hash_destroy(SG(rfc1867_uploaded_files));
+ 	FREE_HASHTABLE(SG(rfc1867_uploaded_files));
++	SG(rfc1867_uploaded_files) = NULL;
+ }
+ /* }}} */
+ 

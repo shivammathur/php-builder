@@ -1,0 +1,163 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:37:23 +0100
+Subject: fix GHSA-626f tests for EOL branches (a memory limit error ends the
+ process, add the oom_rfc1867 helpers)
+
+(cherry picked from commit cc8c999fdf98492a7d10ceb1658c2c2b5f54dbd9)
+(cherry picked from commit d0127c2c1af1a2eecf2aa03409234c5334a3d304)
+(cherry picked from commit 792dd110fc635a608040036888ac1d796601c9b3)
+(cherry picked from commit e417312c57a8e11630b1d83c1b55e5700cf23050)
+(cherry picked from commit 580bc88992bdcc3b6750a2925ab42b3e0d4f3557)
+(cherry picked from commit 4f3f379847bda169ca3851df90a110c5090829fc)
+---
+ tests/basic/GHSA-626f-5vcj-8h2p.phpt               |  2 +-
+ .../GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt     |  3 +-
+ tests/basic/oom_rfc1867.inc                        | 88 ++++++++++++++++++++++
+ tests/basic/oom_rfc1867_skipif.inc                 |  7 ++
+ tests/basic/oom_rfc1867_target.inc                 |  2 +
+ 5 files changed, 100 insertions(+), 2 deletions(-)
+ create mode 100644 tests/basic/oom_rfc1867.inc
+ create mode 100644 tests/basic/oom_rfc1867_skipif.inc
+ create mode 100644 tests/basic/oom_rfc1867_target.inc
+
+diff --git a/tests/basic/GHSA-626f-5vcj-8h2p.phpt b/tests/basic/GHSA-626f-5vcj-8h2p.phpt
+index 00c8bbb..d99fc2b 100644
+--- a/tests/basic/GHSA-626f-5vcj-8h2p.phpt
++++ b/tests/basic/GHSA-626f-5vcj-8h2p.phpt
+@@ -30,6 +30,6 @@ foreach (glob($dir . '/*') as $file) {
+ @rmdir($dir);
+ ?>
+ --EXPECTF--
+-Fatal error: Allowed memory size of 8388608 bytes exhausted %S(tried to allocate %d bytes) in Unknown on line 0
++stderr: Fatal error: Allowed memory size of 8388608 bytes exhausted %S(tried to allocate %d bytes) in Unknown on line 0
+ array(0) {
+ }
+diff --git a/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt
+index 91ececa..64d1656 100644
+--- a/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt
++++ b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt
+@@ -32,7 +32,8 @@ foreach (glob($dir . '/*') as $file) {
+ ?>
+ --EXPECTF--
+ stderr: 3 files before the hard memory limit
+-Hard memory limit of 16777216 bytes exhausted %S(tried to allocate %d bytes) in %s on line %d
++
++Fatal error: Allowed memory size of 8388608 bytes exhausted %S(tried to allocate %d bytes) in %s on line %d
+ array(1) {
+   [0]=>
+   string(%d) "%s/moved"
+diff --git a/tests/basic/oom_rfc1867.inc b/tests/basic/oom_rfc1867.inc
+new file mode 100644
+index 0000000..5750745
+--- /dev/null
++++ b/tests/basic/oom_rfc1867.inc
+@@ -0,0 +1,88 @@
++<?php
++
++/* Helpers for the oom_rfc1867_*.phpt tests.
++ *
++ * Each test posts a multipart/form-data body to php-cgi with a small
++ * memory_limit and every input limit raised, so that only the memory limit
++ * bounds what the parser accumulates. */
++
++const OOM_RFC1867_BOUNDARY = '---------------------------12345';
++
++function oom_rfc1867_part($fh, string $headers, string $body): void
++{
++    fwrite($fh, '--' . OOM_RFC1867_BOUNDARY . "\r\n" . $headers . "\r\n\r\n" . $body . "\r\n");
++}
++
++/* Writes $bytes bytes of $char, a chunk at a time, so the test itself doesn't
++ * need a multi-megabyte string in memory. */
++function oom_rfc1867_fill($fh, int $bytes, string $char = 'A'): void
++{
++    while ($bytes > 0) {
++        $chunk = min($bytes, 1024 * 1024);
++        fwrite($fh, str_repeat($char, $chunk));
++        $bytes -= $chunk;
++    }
++}
++
++/* Calls $writeBody() to write the body parts, appends the closing boundary,
++ * posts the result and prints what php-cgi reported.
++ *
++ * $extraIni is passed as additional -d options, for the paths that only run
++ * with a given extension configured (mbstring translation, upload progress). */
++function oom_rfc1867_request(callable $writeBody, string $memoryLimit = '8M', array $extraIni = [], ?string $target = null): void
++{
++    $bodyFile = tempnam(sys_get_temp_dir(), 'oom_rfc1867');
++    $fh = fopen($bodyFile, 'wb');
++    $writeBody($fh);
++    fwrite($fh, '--' . OOM_RFC1867_BOUNDARY . "--\r\n");
++    fclose($fh);
++
++    $cmd = [
++        getenv('TEST_PHP_CGI_EXECUTABLE'),
++        '-C',
++        '-n',
++        '-d', 'memory_limit=' . $memoryLimit,
++        '-d', 'post_max_size=1G',
++        '-d', 'upload_max_filesize=1G',
++        '-d', 'max_input_vars=10000000',
++        '-d', 'max_file_uploads=1000000',
++        '-d', 'max_multipart_body_parts=10000000',
++        '-d', 'max_input_time=-1',
++        '-d', 'html_errors=0',
++    ];
++
++    foreach ($extraIni as $ini) {
++        $cmd[] = '-d';
++        $cmd[] = $ini;
++    }
++
++    $env = array_merge($_ENV, [
++        'REDIRECT_STATUS' => '1',
++        'CONTENT_TYPE' => 'multipart/form-data; boundary=' . OOM_RFC1867_BOUNDARY,
++        'CONTENT_LENGTH' => filesize($bodyFile),
++        'REQUEST_METHOD' => 'POST',
++        'SCRIPT_FILENAME' => $target ?? __DIR__ . '/oom_rfc1867_target.inc',
++    ]);
++
++    $spec = [
++        0 => ['file', $bodyFile, 'r'],
++        1 => ['pipe', 'w'],
++        2 => ['pipe', 'w'],
++    ];
++
++    $pipes = [];
++    $handle = proc_open($cmd, $spec, $pipes, getcwd(), $env);
++    $out = stream_get_contents($pipes[1]);
++    $err = stream_get_contents($pipes[2]);
++    fclose($pipes[1]);
++    fclose($pipes[2]);
++    proc_close($handle);
++    unlink($bodyFile);
++
++    /* Drop the CGI headers, keep the body. */
++    $out = preg_replace("/^.*?\r\n\r\n/s", '', $out);
++    echo trim(str_replace("\r\n", "\n", $out)), "\n";
++    if ($err !== '') {
++        echo 'stderr: ', trim($err), "\n";
++    }
++}
+diff --git a/tests/basic/oom_rfc1867_skipif.inc b/tests/basic/oom_rfc1867_skipif.inc
+new file mode 100644
+index 0000000..9aa518d
+--- /dev/null
++++ b/tests/basic/oom_rfc1867_skipif.inc
+@@ -0,0 +1,7 @@
++<?php
++if (!getenv('TEST_PHP_CGI_EXECUTABLE')) {
++    die("skip php-cgi not available");
++}
++if (substr(PHP_OS, 0, 3) == 'WIN') {
++    die("skip not for Windows in CI - probably resource issue");
++}
+diff --git a/tests/basic/oom_rfc1867_target.inc b/tests/basic/oom_rfc1867_target.inc
+new file mode 100644
+index 0000000..695095b
+--- /dev/null
++++ b/tests/basic/oom_rfc1867_target.inc
+@@ -0,0 +1,2 @@
++<?php
++printf("post=%d files=%d\n", count($_POST), count($_FILES));

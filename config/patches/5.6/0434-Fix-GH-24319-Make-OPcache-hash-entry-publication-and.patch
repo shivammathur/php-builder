@@ -1,0 +1,749 @@
+From: Levi Morrison <levi.morrison@datadoghq.com>
+Date: Tue, 1 Dec 2026 04:03:16 -0700
+Subject: Fix GH-24319: Make OPcache hash entry publication and indirection
+ atomic (#25258)
+
+(cherry picked from commit 287160062d6054fb560794da8678523a9e61fa88)
+(cherry picked from commit 216d1ab97d6563a2e919059806f191e548559f5c)
+(cherry picked from commit d749d3e43a71eb37dc6871a8793293d9b05b3c72)
+(cherry picked from commit 87dc913044705a075f3f052cf75b053ffc24c1fb)
+(cherry picked from commit e516e954d759adfeea1a6a8ef34f25ab23ac8f0e)
+(cherry picked from commit e16474f32e15fc45e3ae4ea8d952d761b7aa356a)
+(cherry picked from commit a3680df7cbc0cb50fdbe8c867afef37a37749674)
+(cherry picked from commit 9c57011ff046472c6302812a42eaf0c2a8d831d6)
+---
+ ext/opcache/ZendAccelerator.c         |  38 ++++++----
+ ext/opcache/tests/gh24319_001.phpt    | 139 ++++++++++++++++++++++++++++++++++
+ ext/opcache/tests/gh24319_002.phpt    |  99 ++++++++++++++++++++++++
+ ext/opcache/zend_accelerator_hash.c   | 107 ++++++++++----------------
+ ext/opcache/zend_accelerator_hash.h   | 107 +++++++++++++++++++++++---
+ ext/opcache/zend_accelerator_module.c |   7 +-
+ 6 files changed, 397 insertions(+), 100 deletions(-)
+ create mode 100644 ext/opcache/tests/gh24319_001.phpt
+ create mode 100644 ext/opcache/tests/gh24319_002.phpt
+
+diff --git a/ext/opcache/ZendAccelerator.c b/ext/opcache/ZendAccelerator.c
+index 7e8a444..898dc07 100644
+--- a/ext/opcache/ZendAccelerator.c
++++ b/ext/opcache/ZendAccelerator.c
+@@ -223,12 +223,14 @@ static ZEND_INI_MH(accel_include_path_on_modify)
+ 				    if (!ZCG(include_path_key) &&
+ 					    !zend_accel_hash_is_full(&ZCSG(include_paths))) {
+ 						char *key;
++						/* Bit 0 of the hash data is a tag, so the include path key must be aligned. */
++						size_t key_offset = ZEND_ALIGNED_SIZE(ZCG(include_path_len) + 1);
+ 
+-						key = zend_shared_alloc(ZCG(include_path_len) + 2);
++						key = zend_shared_alloc(key_offset + 1);
+ 						if (key) {
+ 							memcpy(key, ZCG(include_path), ZCG(include_path_len) + 1);
+-							key[ZCG(include_path_len) + 1] = 'A' + ZCSG(include_paths).num_entries;
+-							ZCG(include_path_key) = key + ZCG(include_path_len) + 1;
++							key[key_offset] = 'A' + ZCSG(include_paths).num_entries;
++							ZCG(include_path_key) = key + key_offset;
+ 							zend_accel_hash_update(&ZCSG(include_paths), key, ZCG(include_path_len) + 1, 0, ZCG(include_path_key));
+ 						} else {
+ 							zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_OOM TSRMLS_CC);
+@@ -995,12 +997,14 @@ char *accel_make_persistent_key_ex(zend_file_handle *file_handle, int path_lengt
+ 					include_path_len = 1;
+ 				} else if (!zend_accel_hash_is_full(&ZCSG(include_paths))) {
+ 					char *key;
++					/* Bit 0 of the hash data is a tag, so the include path key must be aligned. */
++					size_t key_offset = ZEND_ALIGNED_SIZE(ZCG(include_path_len) + 1);
+ 
+-					key = zend_shared_alloc(ZCG(include_path_len) + 2);
++					key = zend_shared_alloc(key_offset + 1);
+ 					if (key) {
+ 						memcpy(key, ZCG(include_path), ZCG(include_path_len) + 1);
+-						key[ZCG(include_path_len) + 1] = 'A' + ZCSG(include_paths).num_entries;
+-						ZCG(include_path_key) = key + ZCG(include_path_len) + 1;
++						key[key_offset] = 'A' + ZCSG(include_paths).num_entries;
++						ZCG(include_path_key) = key + key_offset;
+ 						zend_accel_hash_update(&ZCSG(include_paths), key, ZCG(include_path_len) + 1, 0, ZCG(include_path_key));
+ 						include_path = ZCG(include_path_key);
+ 						include_path_len = 1;
+@@ -1186,7 +1190,7 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
+ 	 * exclusive lock) */
+ 	bucket = zend_accel_hash_find_entry(&ZCSG(hash), new_persistent_script->full_path, new_persistent_script->full_path_len + 1);
+ 	if (bucket) {
+-		zend_persistent_script *existing_persistent_script = (zend_persistent_script *)bucket->data;
++		zend_persistent_script *existing_persistent_script = zend_accel_hash_entry_data(bucket);
+ 
+ 		if (!existing_persistent_script->corrupted) {
+ 			if (!ZCG(accel_directives).revalidate_path &&
+@@ -1571,7 +1575,7 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type T
+ 			if (file_handle->opened_path &&
+ 			    (bucket = zend_accel_hash_find_entry(&ZCSG(hash), file_handle->opened_path, strlen(file_handle->opened_path) + 1)) != NULL) {
+ 
+-				persistent_script = (zend_persistent_script *)bucket->data;
++				persistent_script = zend_accel_hash_entry_data(bucket);
+ 				if (!ZCG(accel_directives).revalidate_path &&
+ 				    !persistent_script->corrupted) {
+ 			    	SHM_UNPROTECT();
+@@ -1940,7 +1944,7 @@ static int persistent_stream_open_function(const char *filename, zend_file_handl
+ 				if (resolved_path &&
+ 				    (bucket = zend_accel_hash_find_entry(&ZCSG(hash), resolved_path, strlen(resolved_path) + 1)) != NULL) {
+ 
+-					persistent_script = (zend_persistent_script *)bucket->data;
++					persistent_script = zend_accel_hash_entry_data(bucket);
+ 					if (persistent_script && !persistent_script->corrupted) {
+ 						handle->opened_path = resolved_path;
+ 						handle->type = ZEND_HANDLE_FILENAME;
+@@ -2069,7 +2073,7 @@ static char* persistent_zend_resolve_path(const char *filename, int filename_len
+ 		    if ((IS_ABSOLUTE_PATH(filename, filename_len) ||
+ 		         is_stream_path(filename)) &&
+ 			    (bucket = zend_accel_hash_find_entry(&ZCSG(hash), (char*)filename, filename_len + 1)) != NULL) {
+-				persistent_script = (zend_persistent_script *)bucket->data;
++				persistent_script = zend_accel_hash_entry_data(bucket);
+ 				if (persistent_script && !persistent_script->corrupted) {
+ 					memcpy(ZCG(key), persistent_script->full_path, persistent_script->full_path_len + 1);
+ 					ZCG(key_len) = persistent_script->full_path_len;
+@@ -2101,7 +2105,7 @@ static char* persistent_zend_resolve_path(const char *filename, int filename_len
+ 		    /* Check if requested file already cached (by real path) */
+ 			if (resolved_path &&
+ 			    (bucket = zend_accel_hash_find_entry(&ZCSG(hash), resolved_path, strlen(resolved_path) + 1)) != NULL) {
+-				persistent_script = (zend_persistent_script *)bucket->data;
++				persistent_script = zend_accel_hash_entry_data(bucket);
+ 
+ 				if (persistent_script && !persistent_script->corrupted) {
+ 					if (key && !ZCG(accel_directives).revalidate_path) {
+@@ -2212,8 +2216,8 @@ static void accel_activate(void)
+ 				if (ZCSG(include_paths).num_entries > 1) {
+ 					ZCSG(include_paths).num_entries = 1;
+ 					ZCSG(include_paths).num_direct_entries = 1;
+-					memset(ZCSG(include_paths).hash_table, 0, sizeof(zend_accel_hash_entry*) * ZCSG(include_paths).max_num_entries);
+-					ZCSG(include_paths).hash_table[zend_inline_hash_func(ZCSG(include_paths).hash_entries[0].key, ZCSG(include_paths).hash_entries[0].key_length) % ZCSG(include_paths).max_num_entries] = &ZCSG(include_paths).hash_entries[0];
++					memset(ZCSG(include_paths).hash_table, 0, sizeof(*ZCSG(include_paths).hash_table) * ZCSG(include_paths).max_num_entries);
++					zend_accel_hash_store_entry(&ZCSG(include_paths).hash_table[zend_inline_hash_func(ZCSG(include_paths).hash_entries[0].key, ZCSG(include_paths).hash_entries[0].key_length) % ZCSG(include_paths).max_num_entries], &ZCSG(include_paths).hash_entries[0]);
+ 				}
+ 
+ #if (ZEND_EXTENSION_API_NO > PHP_5_3_X_API_NO) && !defined(ZTS)
+@@ -2716,13 +2720,15 @@ static int accel_startup(zend_extension *extension)
+ 			if (!ZCG(include_path_key) &&
+ 			    !zend_accel_hash_is_full(&ZCSG(include_paths))) {
+ 				char *key;
++				/* Bit 0 of the hash data is a tag, so the include path key must be aligned. */
++				size_t key_offset = ZEND_ALIGNED_SIZE(ZCG(include_path_len) + 1);
+ 
+ 				zend_shared_alloc_lock(TSRMLS_C);
+-				key = zend_shared_alloc(ZCG(include_path_len) + 2);
++				key = zend_shared_alloc(key_offset + 1);
+ 				if (key) {
+ 					memcpy(key, ZCG(include_path), ZCG(include_path_len) + 1);
+-					key[ZCG(include_path_len) + 1] = 'A' + ZCSG(include_paths).num_entries;
+-					ZCG(include_path_key) = key + ZCG(include_path_len) + 1;
++					key[key_offset] = 'A' + ZCSG(include_paths).num_entries;
++					ZCG(include_path_key) = key + key_offset;
+ 					zend_accel_hash_update(&ZCSG(include_paths), key, ZCG(include_path_len) + 1, 0, ZCG(include_path_key));
+ 				} else {
+ 					zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_OOM TSRMLS_CC);
+diff --git a/ext/opcache/tests/gh24319_001.phpt b/ext/opcache/tests/gh24319_001.phpt
+new file mode 100644
+index 0000000..452210c
+--- /dev/null
++++ b/ext/opcache/tests/gh24319_001.phpt
+@@ -0,0 +1,139 @@
++--TEST--
++GH-24319: Concurrent includes while a direct OPcache key becomes an indirect alias
++--DESCRIPTION--
++Cache files under their original names, invalidate them, and replace them with
++symlinks to uncached files. Concurrent includes then race OPcache's conversion
++of direct entries into aliases. Readers must not observe a mismatched data
++pointer and indirect flag, or mistake an entry converted after lookup for a
++compiled script.
++
++This stress test disables opcache.protect_memory: the test runner normally
++enables it, but repeated mprotect() calls can dominate this workload and make
++its watchdog fail on slower systems. The small sequential companion test
++covers protected shared-memory reads.
++--EXTENSIONS--
++opcache
++pcntl
++--SKIPIF--
++<?php
++if (getenv('SKIP_SLOW_TESTS')) die('skip slow test');
++if (PHP_OS_FAMILY === 'Windows') die('skip Unix symlinks required');
++if (!function_exists('stream_socket_pair')) die('skip stream_socket_pair required');
++?>
++--INI--
++opcache.enable=1
++opcache.enable_cli=1
++opcache.jit=disable
++opcache.jit_buffer_size=0
++opcache.file_update_protection=0
++opcache.validate_timestamps=0
++opcache.revalidate_path=0
++opcache.protect_memory=0
++opcache.memory_consumption=256
++opcache.interned_strings_buffer=32
++opcache.max_accelerated_files=100000
++opcache.max_wasted_percentage=50
++--FILE--
++<?php
++$dir = __DIR__ . '/gh24319_001.' . getmypid();
++mkdir($dir);
++$numFiles = 20000;
++$numReaders = 8;
++$paths = [];
++
++// All old names initially have direct entries. Invalidate them, then replace
++// each file with a symlink to a different, not-yet-cached file. Loading the
++// new target converts the old name to an indirect OPcache entry.
++for ($i = 0; $i < $numFiles; ++$i) {
++    $old = "$dir/old$i.php";
++    $new = "$dir/new$i.php";
++    file_put_contents($old, "<?php return 1;\n");
++    file_put_contents($new, "<?php return 2;\n");
++    if ((require $old) !== 1 || !opcache_invalidate($old, true)) {
++        die("Warmup failed\n");
++    }
++    symlink($new, "$dir/link");
++    rename("$dir/link", $old);
++    $paths[] = $old;
++}
++clearstatcache(true);
++
++$children = [];
++for ($reader = 0; $reader < $numReaders; ++$reader) {
++    $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
++    if ($pair === false || ($pid = pcntl_fork()) === -1) {
++        die("Fork setup failed\n");
++    }
++    if ($pid === 0) {
++        // Do not retain the parent's endpoints for previously forked readers.
++        foreach ($children as $pipe) {
++            fclose($pipe);
++        }
++        fclose($pair[0]);
++        $start = fread($pair[1], 1);
++        fclose($pair[1]);
++        if ($start !== 'x') {
++            exit(3);
++        }
++        // Keep readers on different available CPUs where supported.
++        if (function_exists('pcntl_getcpuaffinity') && function_exists('pcntl_setcpuaffinity')) {
++            $cpus = pcntl_getcpuaffinity();
++            if ($cpus) {
++                pcntl_setcpuaffinity(null, [$cpus[$reader % count($cpus)]]);
++            }
++        }
++        pcntl_alarm(60);
++        // Each entry is converted only once. Further cached passes do not
++        // create additional direct-to-indirect transitions.
++        foreach ($paths as $path) {
++            if ((require $path) !== 2) {
++                exit(2);
++            }
++        }
++        pcntl_alarm(0);
++        exit(0);
++    }
++    fclose($pair[1]);
++    $children[$pid] = $pair[0];
++}
++
++foreach ($children as $pipe) {
++    fwrite($pipe, 'x');
++    fclose($pipe);
++}
++$failed = false;
++foreach (array_keys($children) as $reader => $pid) {
++    do {
++        $waited = pcntl_waitpid($pid, $status);
++    } while ($waited === -1 && pcntl_get_last_error() === PCNTL_EINTR);
++    if ($waited !== $pid) {
++        echo "Reader $reader: wait failed\n";
++        $failed = true;
++    } elseif (pcntl_wifsignaled($status)) {
++        $signal = pcntl_wtermsig($status);
++        echo "Reader $reader: signal $signal", $signal === SIGALRM ? " (watchdog)\n" : "\n";
++        $failed = true;
++    } elseif (!pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
++        echo "Reader $reader: exit ", pcntl_wexitstatus($status), "\n";
++        $failed = true;
++    }
++}
++
++foreach ($paths as $i => $old) {
++    unlink($old);
++    unlink("$dir/new$i.php");
++}
++rmdir($dir);
++echo $failed ? "Failed\n" : "Done\n";
++?>
++--CLEAN--
++<?php
++foreach (glob(__DIR__ . '/gh24319_001.*', GLOB_ONLYDIR) ?: [] as $dir) {
++    foreach (glob($dir . '/*') ?: [] as $file) {
++        unlink($file);
++    }
++    rmdir($dir);
++}
++?>
++--EXPECT--
++Done
+diff --git a/ext/opcache/tests/gh24319_002.phpt b/ext/opcache/tests/gh24319_002.phpt
+new file mode 100644
+index 0000000..70cc0e6
+--- /dev/null
++++ b/ext/opcache/tests/gh24319_002.phpt
+@@ -0,0 +1,99 @@
++--TEST--
++GH-24319: Existing OPcache aliases follow later direct-to-indirect conversions
++--DESCRIPTION--
++An alias can already point to a direct cache entry when that entry is converted
++into another alias. Lookups must resolve the resulting chain, including after
++the final target is recompiled. Script enumeration must distinguish direct
++entries from aliases using a consistent snapshot. A conversion whose normalized
++target is the entry itself must not create an alias cycle. Protected shared
++memory is enabled to ensure that read-side atomic operations do not write.
++--EXTENSIONS--
++opcache
++--SKIPIF--
++<?php
++if (PHP_OS_FAMILY === 'Windows') die('skip Unix symlinks required');
++?>
++--INI--
++opcache.enable=1
++opcache.enable_cli=1
++opcache.jit=disable
++opcache.jit_buffer_size=0
++opcache.file_update_protection=0
++opcache.validate_timestamps=0
++opcache.revalidate_path=0
++opcache.protect_memory=1
++--FILE--
++<?php
++$dir = __DIR__ . '/gh24319_002.' . getmypid();
++mkdir($dir);
++foreach (['a' => 1, 'b' => 2, 'c' => 3] as $name => $value) {
++    file_put_contents("$dir/$name.php", "<?php return $value;\n");
++}
++var_dump(require "$dir/a.php");
++symlink("$dir/a.php", "$dir/alias.php");
++var_dump(require "$dir/alias.php");
++
++foreach (['a' => 'b', 'b' => 'c'] as $old => $new) {
++    opcache_invalidate("$dir/$old.php", true);
++    symlink("$dir/$new.php", "$dir/link");
++    rename("$dir/link", "$dir/$old.php");
++    clearstatcache(true);
++    var_dump(require "$dir/$old.php");
++    var_dump(require "$dir/alias.php");
++}
++$scripts = opcache_get_status()['scripts'];
++var_dump(isset($scripts["$dir/c.php"]));
++var_dump(isset($scripts["$dir/a.php"]), isset($scripts["$dir/b.php"]), isset($scripts["$dir/alias.php"]));
++
++// Replacing the final script must also update every existing alias chain.
++file_put_contents("$dir/c.php", "<?php return 6;\n");
++opcache_invalidate("$dir/c.php", true);
++var_dump(require "$dir/alias.php");
++var_dump(require "$dir/a.php");
++var_dump(require "$dir/b.php");
++var_dump(require "$dir/c.php");
++
++// Turn the original target into an alias of a name that previously pointed
++// back to it. The writer must not create a self-referential cache entry.
++file_put_contents("$dir/x.php", "<?php return 4;\n");
++var_dump(require "$dir/x.php");
++symlink("$dir/x.php", "$dir/y.php");
++var_dump(require "$dir/y.php");
++opcache_invalidate("$dir/x.php", true);
++unlink("$dir/y.php");
++file_put_contents("$dir/y.php", "<?php return 5;\n");
++symlink("$dir/y.php", "$dir/link");
++rename("$dir/link", "$dir/x.php");
++clearstatcache(true);
++var_dump(require "$dir/x.php");
++var_dump(require "$dir/y.php");
++
++foreach (glob($dir . '/*') as $file) unlink($file);
++rmdir($dir);
++?>
++--CLEAN--
++<?php
++foreach (glob(__DIR__ . '/gh24319_002.*', GLOB_ONLYDIR) ?: [] as $dir) {
++    foreach (glob($dir . '/*') ?: [] as $file) unlink($file);
++    rmdir($dir);
++}
++?>
++--EXPECT--
++int(1)
++int(1)
++int(2)
++int(2)
++int(3)
++int(3)
++bool(true)
++bool(false)
++bool(false)
++bool(false)
++int(6)
++int(6)
++int(6)
++int(6)
++int(4)
++int(4)
++int(5)
++int(5)
+diff --git a/ext/opcache/zend_accelerator_hash.c b/ext/opcache/zend_accelerator_hash.c
+index 4a16a936..b11c62a 100644
+--- a/ext/opcache/zend_accelerator_hash.c
++++ b/ext/opcache/zend_accelerator_hash.c
+@@ -33,7 +33,7 @@ void zend_accel_hash_clean(zend_accel_hash *accel_hash)
+ {
+ 	accel_hash->num_entries = 0;
+ 	accel_hash->num_direct_entries = 0;
+-	memset(accel_hash->hash_table, 0, sizeof(zend_accel_hash_entry *)*accel_hash->max_num_entries);
++	memset(accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
+ }
+ 
+ void zend_accel_hash_init(zend_accel_hash *accel_hash, zend_uint hash_size)
+@@ -52,7 +52,7 @@ void zend_accel_hash_init(zend_accel_hash *accel_hash, zend_uint hash_size)
+ 	accel_hash->max_num_entries = hash_size;
+ 
+ 	/* set up hash pointers table */
+-	accel_hash->hash_table = zend_shared_alloc(sizeof(zend_accel_hash_entry *)*accel_hash->max_num_entries);
++	accel_hash->hash_table = zend_shared_alloc(sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
+ 	if (!accel_hash->hash_table) {
+ 		zend_accel_error(ACCEL_LOG_FATAL, "Insufficient shared memory!");
+ 		return;
+@@ -64,7 +64,7 @@ void zend_accel_hash_init(zend_accel_hash *accel_hash, zend_uint hash_size)
+ 		zend_accel_error(ACCEL_LOG_FATAL, "Insufficient shared memory!");
+ 		return;
+ 	}
+-	memset(accel_hash->hash_table, 0, sizeof(zend_accel_hash_entry *)*accel_hash->max_num_entries);
++	memset(accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
+ }
+ 
+ /* Returns NULL if hash is full
+@@ -81,10 +81,12 @@ zend_accel_hash_entry* zend_accel_hash_update(zend_accel_hash *accel_hash, char
+ 	TSRMLS_FETCH();
+ #endif
+ 
++	ZEND_ASSERT(data != NULL && !((zend_uintptr_t)data & ZEND_ACCEL_HASH_INDIRECT));
+ 	if (indirect) {
++		zend_uintptr_t target;
+ 		indirect_bucket = (zend_accel_hash_entry*)data;
+-		while (indirect_bucket->indirect) {
+-			indirect_bucket = (zend_accel_hash_entry*)indirect_bucket->data;
++		while ((target = zend_accel_hash_load_data(indirect_bucket)) & ZEND_ACCEL_HASH_INDIRECT) {
++			indirect_bucket = zend_accel_hash_indirect_target(target);
+ 		}
+ 	}
+ 
+@@ -95,26 +97,30 @@ zend_accel_hash_entry* zend_accel_hash_update(zend_accel_hash *accel_hash, char
+ 	index = hash_value % accel_hash->max_num_entries;
+ 
+ 	/* try to see if the element already exists in the hash */
+-	entry = accel_hash->hash_table[index];
++	entry = zend_accel_hash_load_entry(&accel_hash->hash_table[index]);
+ 	while (entry) {
+ 		if (entry->hash_value == hash_value
+ 			&& entry->key_length == key_length
+ 			&& !memcmp(entry->key, key, key_length)) {
++			zend_uintptr_t old_data = zend_accel_hash_load_data(entry);
+ 
+-			if (entry->indirect) {
+-				if (indirect_bucket) {
+-					entry->data = indirect_bucket;
+-				} else {
+-					((zend_accel_hash_entry*)entry->data)->data = data;
++			if (indirect_bucket) {
++				/* The target was resolved under the writer lock. Do not create
++				 * a self-reference when an existing alias resolves back to us. */
++				if (indirect_bucket != entry) {
++					if (!(old_data & ZEND_ACCEL_HASH_INDIRECT)) {
++						accel_hash->num_direct_entries--;
++					}
++					zend_accel_hash_store_data(entry,
++						(zend_uintptr_t)indirect_bucket | ZEND_ACCEL_HASH_INDIRECT);
+ 				}
+ 			} else {
+-				if (indirect_bucket) {
+-					accel_hash->num_direct_entries--;
+-					entry->data = indirect_bucket;
+-					entry->indirect = 1;
+-				} else {
+-					entry->data = data;
++				zend_accel_hash_entry *target = entry;
++				while (old_data & ZEND_ACCEL_HASH_INDIRECT) {
++					target = zend_accel_hash_indirect_target(old_data);
++					old_data = zend_accel_hash_load_data(target);
+ 				}
++				zend_accel_hash_store_data(target, (zend_uintptr_t)data);
+ 			}
+ 			return entry;
+ 		}
+@@ -128,18 +134,17 @@ zend_accel_hash_entry* zend_accel_hash_update(zend_accel_hash *accel_hash, char
+ 
+ 	entry = &accel_hash->hash_entries[accel_hash->num_entries++];
+ 	if (indirect) {
+-		entry->data = indirect_bucket;
+-		entry->indirect = 1;
++		entry->data = (zend_uintptr_t)indirect_bucket | ZEND_ACCEL_HASH_INDIRECT;
+ 	} else {
+ 		accel_hash->num_direct_entries++;
+-		entry->data = data;
+-		entry->indirect = 0;
++		entry->data = (zend_uintptr_t)data;
+ 	}
+ 	entry->hash_value = hash_value;
+ 	entry->key = key;
+ 	entry->key_length = key_length;
+-	entry->next = accel_hash->hash_table[index];
+-	accel_hash->hash_table[index] = entry;
++	entry->next = zend_accel_hash_load_entry(&accel_hash->hash_table[index]);
++	/* Publish only after both the entry and its referenced data are ready. */
++	zend_accel_hash_store_entry(&accel_hash->hash_table[index], entry);
+ 	return entry;
+ }
+ 
+@@ -161,16 +166,16 @@ void* zend_accel_hash_find(zend_accel_hash *accel_hash, char *key, zend_uint key
+ #endif
+ 	index = hash_value % accel_hash->max_num_entries;
+ 
+-	entry = accel_hash->hash_table[index];
++	entry = zend_accel_hash_load_entry(&accel_hash->hash_table[index]);
+ 	while (entry) {
+ 		if (entry->hash_value == hash_value
+ 			&& entry->key_length == key_length
+ 			&& !memcmp(entry->key, key, key_length)) {
+-			if (entry->indirect) {
+-				return ((zend_accel_hash_entry *) entry->data)->data;
+-			} else {
+-				return entry->data;
++			zend_uintptr_t value;
++			while ((value = zend_accel_hash_load_data(entry)) & ZEND_ACCEL_HASH_INDIRECT) {
++				entry = zend_accel_hash_indirect_target(value);
+ 			}
++			return (void *)value;
+ 		}
+ 		entry = entry->next;
+ 	}
+@@ -195,54 +200,18 @@ zend_accel_hash_entry* zend_accel_hash_find_entry(zend_accel_hash *accel_hash, c
+ #endif
+ 	index = hash_value % accel_hash->max_num_entries;
+ 
+-	entry = accel_hash->hash_table[index];
++	entry = zend_accel_hash_load_entry(&accel_hash->hash_table[index]);
+ 	while (entry) {
+ 		if (entry->hash_value == hash_value
+ 			&& entry->key_length == key_length
+ 			&& !memcmp(entry->key, key, key_length)) {
+-			if (entry->indirect) {
+-				return (zend_accel_hash_entry *) entry->data;
+-			} else {
+-				return entry;
++			zend_uintptr_t value;
++			while ((value = zend_accel_hash_load_data(entry)) & ZEND_ACCEL_HASH_INDIRECT) {
++				entry = zend_accel_hash_indirect_target(value);
+ 			}
++			return entry;
+ 		}
+ 		entry = entry->next;
+ 	}
+ 	return NULL;
+ }
+-
+-int zend_accel_hash_unlink(zend_accel_hash *accel_hash, char *key, zend_uint key_length)
+-{
+-	zend_ulong hash_value;
+-    zend_ulong index;
+-    zend_accel_hash_entry *entry, *last_entry=NULL;
+-#ifndef ZEND_WIN32
+-	TSRMLS_FETCH();
+-#endif
+-
+-	hash_value = zend_inline_hash_func(key, key_length);
+-#ifndef ZEND_WIN32
+-	hash_value ^= ZCG(root_hash);
+-#endif
+-	index = hash_value % accel_hash->max_num_entries;
+-
+-	entry = accel_hash->hash_table[index];
+-	while (entry) {
+-		if (entry->hash_value == hash_value
+-			&& entry->key_length == key_length
+-			&& !memcmp(entry->key, key, key_length)) {
+-			if (!entry->indirect) {
+-				accel_hash->num_direct_entries--;
+-			}
+-			if (last_entry) {
+-				last_entry->next = entry->next;
+-			} else {
+-				accel_hash->hash_table[index] = entry->next;
+-			}
+-			return SUCCESS;
+-		}
+-		last_entry = entry;
+-		entry = entry->next;
+-	}
+-	return FAILURE;
+-}
+diff --git a/ext/opcache/zend_accelerator_hash.h b/ext/opcache/zend_accelerator_hash.h
+index 084c7b9..86bdf4c 100644
+--- a/ext/opcache/zend_accelerator_hash.h
++++ b/ext/opcache/zend_accelerator_hash.h
+@@ -24,6 +24,44 @@
+ 
+ #include "zend.h"
+ 
++/* PHP < 8.2 has no zend_atomic.h */
++#if defined(__clang__) || ZEND_GCC_VERSION >= 4007
++# define ZEND_ATOMIC_FENCE_RELEASE() __atomic_thread_fence(__ATOMIC_RELEASE)
++# define ZEND_ATOMIC_FENCE_ACQUIRE() __atomic_thread_fence(__ATOMIC_ACQUIRE)
++#elif defined(__GNUC__)
++# define ZEND_ATOMIC_FENCE_RELEASE() __sync_synchronize()
++# define ZEND_ATOMIC_FENCE_ACQUIRE() __sync_synchronize()
++#elif defined(ZEND_WIN32)
++# define ZEND_ATOMIC_FENCE_RELEASE() MemoryBarrier()
++# define ZEND_ATOMIC_FENCE_ACQUIRE() MemoryBarrier()
++#else
++# define ZEND_ATOMIC_FENCE_RELEASE() ((void)0)
++# define ZEND_ATOMIC_FENCE_ACQUIRE() ((void)0)
++#endif
++
++/* Naturally aligned machine-word atomics. Loads must not use a
++ * read-modify-write operation: the storage may be mapped read-only. */
++static zend_always_inline zend_uintptr_t zend_atomic_load_acquire_uintptr(const zend_uintptr_t *ptr)
++{
++#if defined(__clang__) || ZEND_GCC_VERSION >= 4007
++	return __atomic_load_n(ptr, __ATOMIC_ACQUIRE);
++#else
++	zend_uintptr_t value = *(const volatile zend_uintptr_t *)ptr;
++	ZEND_ATOMIC_FENCE_ACQUIRE();
++	return value;
++#endif
++}
++
++static zend_always_inline void zend_atomic_store_release_uintptr(zend_uintptr_t *ptr, zend_uintptr_t value)
++{
++#if defined(__clang__) || ZEND_GCC_VERSION >= 4007
++	__atomic_store_n(ptr, value, __ATOMIC_RELEASE);
++#else
++	ZEND_ATOMIC_FENCE_RELEASE();
++	*(volatile zend_uintptr_t *)ptr = value;
++#endif
++}
++
+ /*
+ 	zend_accel_hash - is a hash table allocated in shared memory and
+ 	distributed across simultaneously running processes. The hash tables have
+@@ -36,8 +74,9 @@
+ 	however, entries are still taken from the same 'hash_entries' array.
+ 	'key' and 'data' passed to zend_accel_hash_update() must be already
+ 	allocated in shared memory. Few keys may be resolved to the same data.
+-	using 'indirect' entries, that point to other entries ('data' is actually
+-	a pointer to another zend_accel_hash_entry).
++	using indirect entries, whose data is a tagged pointer to another entry.
++	The pointer and its kind are published together because readers do not
++	take the writer lock. Entries and scripts remain allocated until restart.
+ 	zend_accel_hash_update() requires exclusive lock, however,
+ 	zend_accel_hash_find() does not.
+ */
+@@ -47,14 +86,65 @@ typedef struct _zend_accel_hash_entry zend_accel_hash_entry;
+ struct _zend_accel_hash_entry {
+ 	zend_ulong             hash_value;
+ 	char                  *key;
+-	zend_uint              key_length;
++	/* Immutable after the entry is published, until zend_accel_hash_clean()
++	 * reuses all entries during an OPcache restart (when no readers remain). */
+ 	zend_accel_hash_entry *next;
+-	void                  *data;
+-	zend_bool              indirect;
++	/* Tagged pointer: bit 0 selects an indirect entry; otherwise a script. */
++	zend_uintptr_t         data;
++	zend_uint              key_length;
+ };
+ 
++#define ZEND_ACCEL_HASH_INDIRECT ((zend_uintptr_t) 1)
++
++static zend_always_inline zend_accel_hash_entry *zend_accel_hash_load_entry(const zend_uintptr_t *ptr)
++{
++	return (zend_accel_hash_entry *)zend_atomic_load_acquire_uintptr(ptr);
++}
++
++static zend_always_inline void zend_accel_hash_store_entry(zend_uintptr_t *ptr, zend_accel_hash_entry *value)
++{
++	zend_atomic_store_release_uintptr(ptr, (zend_uintptr_t)value);
++}
++
++static zend_always_inline zend_uintptr_t zend_accel_hash_load_data(const zend_accel_hash_entry *entry)
++{
++	return zend_atomic_load_acquire_uintptr(&entry->data);
++}
++
++static zend_always_inline void zend_accel_hash_store_data(zend_accel_hash_entry *entry, zend_uintptr_t value)
++{
++	zend_atomic_store_release_uintptr(&entry->data, value);
++}
++
++static zend_always_inline zend_accel_hash_entry *zend_accel_hash_indirect_target(zend_uintptr_t data)
++{
++	ZEND_ASSERT(data & ZEND_ACCEL_HASH_INDIRECT);
++	return (zend_accel_hash_entry *)(data & ~ZEND_ACCEL_HASH_INDIRECT);
++}
++
++/* An entry returned by find_entry() can become indirect before the caller
++ * uses it. Resolve each atomically loaded value, including newly formed chains. */
++static zend_always_inline void *zend_accel_hash_entry_data(const zend_accel_hash_entry *entry)
++{
++	while (1) {
++		zend_uintptr_t data = zend_accel_hash_load_data(entry);
++		if (!(data & ZEND_ACCEL_HASH_INDIRECT)) {
++			return (void *)data;
++		}
++		entry = zend_accel_hash_indirect_target(data);
++	}
++}
++
++/* Enumerators need the kind and data from the same snapshot. */
++static zend_always_inline void *zend_accel_hash_direct_data(const zend_accel_hash_entry *entry)
++{
++	zend_uintptr_t data = zend_accel_hash_load_data(entry);
++	return (data & ZEND_ACCEL_HASH_INDIRECT) ? NULL : (void *)data;
++}
++
+ typedef struct _zend_accel_hash {
+-	zend_accel_hash_entry **hash_table;
++	/* Bucket heads are untagged entry addresses. */
++	zend_uintptr_t         *hash_table;
+ 	zend_accel_hash_entry  *hash_entries;
+ 	zend_uint               num_entries;
+ 	zend_uint               max_num_entries;
+@@ -81,11 +171,6 @@ zend_accel_hash_entry* zend_accel_hash_find_entry(
+ 		char                   *key,
+ 		zend_uint               key_length);
+ 
+-int zend_accel_hash_unlink(
+-		zend_accel_hash        *accel_hash,
+-		char                   *key,
+-		zend_uint               key_length);
+-
+ static inline zend_bool zend_accel_hash_is_full(zend_accel_hash *accel_hash)
+ {
+ 	if (accel_hash->num_entries == accel_hash->max_num_entries) {
+diff --git a/ext/opcache/zend_accelerator_module.c b/ext/opcache/zend_accelerator_module.c
+index 430892c..81aff0a 100644
+--- a/ext/opcache/zend_accelerator_module.c
++++ b/ext/opcache/zend_accelerator_module.c
+@@ -518,14 +518,13 @@ static zval* accelerator_get_scripts(TSRMLS_D)
+ 	MAKE_STD_ZVAL(return_value);
+ 	array_init(return_value);
+ 	for (i = 0; i<ZCSG(hash).max_num_entries; i++) {
+-		for (cache_entry = ZCSG(hash).hash_table[i]; cache_entry; cache_entry = cache_entry->next) {
++		for (cache_entry = zend_accel_hash_load_entry(&ZCSG(hash).hash_table[i]); cache_entry; cache_entry = cache_entry->next) {
+ 			zend_persistent_script *script;
+ 			char *str;
+ 			size_t len;
+ 
+-			if (cache_entry->indirect) continue;
+-
+-			script = (zend_persistent_script *)cache_entry->data;
++			script = zend_accel_hash_direct_data(cache_entry);
++			if (!script) continue;
+ 
+ 			MAKE_STD_ZVAL(persistent_script_report);
+ 			array_init(persistent_script_report);

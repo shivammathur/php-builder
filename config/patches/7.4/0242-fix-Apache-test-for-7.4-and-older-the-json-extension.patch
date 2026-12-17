@@ -1,0 +1,33 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 21:03:11 +0100
+Subject: fix Apache test for 7.4 and older (the json extension is optional)
+
+(cherry picked from commit 7cd3bae5478598f049b9404c9ac69aac88050d71)
+(cherry picked from commit c5135bcba88974c421f2dd78e23d3a1c8a890b7b)
+(cherry picked from commit aac4c6b8a5fa67a24fb43727bb20d4850bba2fff)
+(cherry picked from commit 0d8b4366a3d3e7f0ce7d883eb3a71076eed1b320)
+---
+ sapi/apache2handler/tests/virtual-client-disconnect.phpt | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sapi/apache2handler/tests/virtual-client-disconnect.phpt b/sapi/apache2handler/tests/virtual-client-disconnect.phpt
+--- a/sapi/apache2handler/tests/virtual-client-disconnect.phpt
++++ b/sapi/apache2handler/tests/virtual-client-disconnect.phpt
+@@ -20,7 +20,7 @@
+         flush();
+     }
+     $result = virtual('/child.php');
+-    file_put_contents(__DIR__ . '/result', json_encode([$result, connection_aborted()]));
++    file_put_contents(__DIR__ . '/result', var_export($result, true) . ',' . connection_aborted());
+     EOT,
+     'child.php' => '<?php file_put_contents(__DIR__ . "/child-ran", "yes");',
+ ];
+@@ -38,7 +38,7 @@
+     usleep(50000);
+     clearstatcache();
+ }
+-if (!file_exists($result) || file_get_contents($result) !== '[true,1]'
++if (!file_exists($result) || file_get_contents($result) !== 'true,1'
+         || !file_exists($tester->getDocRoot() . '/child-ran')) {
+     $tester->error('virtual() did not run after the ignored disconnect');
+ }

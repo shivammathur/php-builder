@@ -1,0 +1,42 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:42:06 +0100
+Subject: fix GHSA-626f FPM tests for 8.0 and older (expectLogPattern() takes
+ no timeout)
+
+(cherry picked from commit 4b4d406dacf9971a39f69af612e87b306b903cbf)
+(cherry picked from commit 53fe7de71cfeb891a9d43c19530a62a3315cb032)
+(cherry picked from commit 5d3d4fafc9f571eff400b0f0c8e8cfbcb0fe78ee)
+(cherry picked from commit ec10e33ad1a5b11a1feb388b9ea18b07b52e099a)
+(cherry picked from commit 9807895b24871c9d28e5e0a798c6491510fbb525)
+(cherry picked from commit 5f3d1cc1d440127bc8deaf43e15c9a7341874e47)
+---
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt | 2 +-
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt            | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+index 7c00fc5..11edb2f 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+@@ -66,7 +66,7 @@ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+ 
+-$tester->expectLogPattern('/child \d+ exited with code \d+/', timeoutSeconds: 5);
++$tester->expectLogPattern('/child \d+ exited with code \d+/');
+ var_dump(glob($uploadDir . '/*'));
+ 
+ $tester->terminate();
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+index 193c7aa..dd90c63 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+@@ -68,7 +68,7 @@ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+ 
+-$tester->expectLogPattern('/child \d+ exited with code \d+/', timeoutSeconds: 5);
++$tester->expectLogPattern('/child \d+ exited with code \d+/');
+ var_dump(glob($uploadDir . '/*'));
+ 
+ $tester->terminate();

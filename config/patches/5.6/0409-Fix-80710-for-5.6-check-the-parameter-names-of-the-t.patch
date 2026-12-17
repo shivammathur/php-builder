@@ -1,0 +1,83 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Tue, 24 Nov 2026 13:09:48 +0100
+Subject: Fix #80710 for 5.6: check the parameter names of the top-level body
+
+In the type.parameters and disposition loops of the top-level body,
+CHECK_HEADER_INJECTION(key) ran before zend_hash_get_current_key(): the
+first pass read key uninitialised and the last name was never checked.
+The key is now fetched before the check, as in the multipart loops.
+
+(cherry picked from commit 1a0b311d6406d14c0b93338aaedf35783726f286)
+---
+ ext/imap/php_imap.c            |  4 ++--
+ ext/imap/tests/bug80710_3.phpt | 35 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 37 insertions(+), 2 deletions(-)
+ create mode 100644 ext/imap/tests/bug80710_3.phpt
+
+diff --git a/ext/imap/php_imap.c b/ext/imap/php_imap.c
+index 5dfe122..7403c9c 100644
+--- a/ext/imap/php_imap.c
++++ b/ext/imap/php_imap.c
+@@ -3643,9 +3643,9 @@ PHP_FUNCTION(imap_mail_compose)
+ 			if(Z_TYPE_PP(pvalue) == IS_ARRAY) {
+ 				disp_param = tmp_param = NULL;
+ 				while (zend_hash_get_current_data(Z_ARRVAL_PP(pvalue), (void **) &disp_data) == SUCCESS) {
++					zend_hash_get_current_key(Z_ARRVAL_PP(pvalue), &key, &ind, 0);
+ 					CHECK_HEADER_INJECTION(key, 0, "body disposition key");
+ 					disp_param = mail_newbody_parameter();
+-					zend_hash_get_current_key(Z_ARRVAL_PP(pvalue), &key, &ind, 0);
+ 					disp_param->attribute = cpystr(key);
+ 					convert_to_string_ex(disp_data);
+ 					CHECK_HEADER_INJECTION(Z_STRVAL_PP(disp_data), 0, "body disposition value");
+@@ -3683,9 +3683,9 @@ PHP_FUNCTION(imap_mail_compose)
+ 			if (Z_TYPE_PP(pvalue) == IS_ARRAY) {
+ 				disp_param = tmp_param = NULL;
+ 				while (zend_hash_get_current_data(Z_ARRVAL_PP(pvalue), (void **) &disp_data) == SUCCESS) {
++					zend_hash_get_current_key(Z_ARRVAL_PP(pvalue), &key, &ind, 0);
+ 					CHECK_HEADER_INJECTION(key, 0, "body type.parameters key");
+ 					disp_param = mail_newbody_parameter();
+-					zend_hash_get_current_key(Z_ARRVAL_PP(pvalue), &key, &ind, 0);
+ 					disp_param->attribute = cpystr(key);
+ 					convert_to_string_ex(disp_data);
+ 					CHECK_HEADER_INJECTION(Z_STRVAL_PP(disp_data), 0, "body type.parameters value");
+diff --git a/ext/imap/tests/bug80710_3.phpt b/ext/imap/tests/bug80710_3.phpt
+new file mode 100644
+index 0000000..c41b423
+--- /dev/null
++++ b/ext/imap/tests/bug80710_3.phpt
+@@ -0,0 +1,35 @@
++--TEST--
++Bug #80710 (imap_mail_compose() header injection) - parameter names of the top-level body
++--SKIPIF--
++<?php
++if (!extension_loaded("imap")) die("skip imap extension not available");
++?>
++--FILE--
++<?php
++$envelope = array("from" => "joe@example.com", "to" => "foo@example.com");
++$injected = "x\r\nX-Injected: 1\r\nfoo";
++
++function body($parameters, $disposition) {
++	$part = array("type" => TYPETEXT, "subtype" => "plain", "contents.data" => "text");
++	if ($parameters) {
++		$part["type.parameters"] = $parameters;
++	}
++	if ($disposition) {
++		$part["disposition.type"] = "attachment";
++		$part["disposition"] = $disposition;
++	}
++	return array($part);
++}
++
++/* the injected name comes last: it is the one the check used to miss */
++var_dump(imap_mail_compose($envelope, body(array("format" => "flowed", $injected => "bar"), null)));
++var_dump(imap_mail_compose($envelope, body(null, array("filename" => "a.txt", $injected => "bar"))));
++var_dump(is_string(imap_mail_compose($envelope, body(array("format" => "flowed"), array("filename" => "a.txt")))));
++?>
++--EXPECTF--
++Warning: imap_mail_compose(): header injection attempt in body disposition key in %s on line %d
++bool(false)
++
++Warning: imap_mail_compose(): header injection attempt in body type.parameters key in %s on line %d
++bool(false)
++bool(true)

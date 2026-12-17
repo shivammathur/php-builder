@@ -1,0 +1,227 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 13 Dec 2026 08:38:45 +0100
+Subject: Add minimal OpenSSL 4.0 patch
+
+OpenSSL 4.0 makes ASN1_STRING opaque and removes SSLv3 and the
+fixed-version TLS methods.
+---
+ ext/openssl/openssl.c | 28 ++++++++++++++--------------
+ ext/openssl/xp_ssl.c  | 51 ++++++++++++++++++++++++++++++++++++++++-----------
+ 2 files changed, 54 insertions(+), 25 deletions(-)
+
+diff --git a/ext/openssl/openssl.c b/ext/openssl/openssl.c
+index 2bd7e9b..c10c6df 100644
+--- a/ext/openssl/openssl.c
++++ b/ext/openssl/openssl.c
+@@ -798,7 +798,7 @@ static void add_assoc_name_entry(zval * val, char * key, X509_NAME * name, int s
+ 		if (ASN1_STRING_type(str) != V_ASN1_UTF8STRING) {
+ 			to_add_len = ASN1_STRING_to_UTF8(&to_add, str);
+ 		} else {
+-			to_add = ASN1_STRING_data(str);
++			to_add = (unsigned char *)ASN1_STRING_get0_data(str);
+ 			to_add_len = ASN1_STRING_length(str);
+ 		}
+ 
+@@ -827,7 +827,7 @@ static void add_assoc_name_entry(zval * val, char * key, X509_NAME * name, int s
+ 
+ static void add_assoc_asn1_string(zval * val, char * key, ASN1_STRING * str) /* {{{ */
+ {
+-	add_assoc_stringl(val, key, (char *)str->data, str->length, 1);
++	add_assoc_stringl(val, key, (char *)ASN1_STRING_get0_data(str), ASN1_STRING_length(str), 1);
+ }
+ /* }}} */
+ 
+@@ -851,22 +851,22 @@ static time_t asn1_time_to_time_t(ASN1_UTCTIME * timestr TSRMLS_DC) /* {{{ */
+ 		return (time_t)-1;
+ 	}
+ 
+-	if (ASN1_STRING_length(timestr) != strlen((const char*)ASN1_STRING_data(timestr))) {
++	if (ASN1_STRING_length(timestr) != strlen((const char*)ASN1_STRING_get0_data(timestr))) {
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING, "illegal length in timestamp");
+ 		return (time_t)-1;
+ 	}
+ 
+ 	if (ASN1_STRING_length(timestr) < 13) {
+-		php_error_docref(NULL TSRMLS_CC, E_WARNING, "unable to parse time string %s correctly", timestr->data);
++		php_error_docref(NULL TSRMLS_CC, E_WARNING, "unable to parse time string %s correctly", ASN1_STRING_get0_data(timestr));
+ 		return (time_t)-1;
+ 	}
+ 
+ 	if (ASN1_STRING_type(timestr) == V_ASN1_GENERALIZEDTIME && ASN1_STRING_length(timestr) < 15) {
+-		php_error_docref(NULL TSRMLS_CC, E_WARNING, "unable to parse time string %s correctly", timestr->data);
++		php_error_docref(NULL TSRMLS_CC, E_WARNING, "unable to parse time string %s correctly", ASN1_STRING_get0_data(timestr));
+ 		return (time_t)-1;
+ 	}
+ 
+-	strbuf = estrdup((char *)ASN1_STRING_data(timestr));
++	strbuf = estrdup((char *)ASN1_STRING_get0_data(timestr));
+ 
+ 	memset(&thetime, 0, sizeof(thetime));
+ 
+@@ -1400,7 +1400,7 @@ PHP_MINIT_FUNCTION(openssl)
+ 	}
+ 
+ 	php_stream_xport_register("ssl", php_openssl_ssl_socket_factory TSRMLS_CC);
+-#ifndef OPENSSL_NO_SSL3
++#if OPENSSL_VERSION_NUMBER < 0x40000000L && !defined(OPENSSL_NO_SSL3)
+ 	php_stream_xport_register("sslv3", php_openssl_ssl_socket_factory TSRMLS_CC);
+ #endif
+ #ifndef OPENSSL_NO_SSL2
+@@ -1459,7 +1459,7 @@ PHP_MSHUTDOWN_FUNCTION(openssl)
+ #ifndef OPENSSL_NO_SSL2
+ 	php_stream_xport_unregister("sslv2" TSRMLS_CC);
+ #endif
+-#ifndef OPENSSL_NO_SSL3
++#if OPENSSL_VERSION_NUMBER < 0x40000000L && !defined(OPENSSL_NO_SSL3)
+ 	php_stream_xport_unregister("sslv3" TSRMLS_CC);
+ #endif
+ 	php_stream_xport_unregister("tls" TSRMLS_CC);
+@@ -1876,7 +1876,7 @@ PHP_FUNCTION(openssl_spki_export_challenge)
+ 		goto cleanup;
+ 	}
+ 
+-	RETVAL_STRING((char *) ASN1_STRING_data(spki->spkac->challenge), 1);
++	RETVAL_STRING((char *) ASN1_STRING_get0_data(spki->spkac->challenge), 1);
+ 	goto cleanup;
+ 
+ cleanup:
+@@ -2056,8 +2056,8 @@ static int openssl_x509v3_subjectAltName(BIO *bio, X509_EXTENSION *extension)
+ 	}
+ 
+ 	extension_data = X509_EXTENSION_get_data(extension);
+-	p = extension_data->data;
+-	length = extension_data->length;
++	p = ASN1_STRING_get0_data(extension_data);
++	length = ASN1_STRING_length(extension_data);
+ 	if (method->it) {
+ 		names = (GENERAL_NAMES*)(ASN1_item_d2i(NULL, &p, length,
+ 						       ASN1_ITEM_ptr(method->it)));
+@@ -2077,19 +2077,19 @@ static int openssl_x509v3_subjectAltName(BIO *bio, X509_EXTENSION *extension)
+ 				case GEN_EMAIL:
+ 					BIO_puts(bio, "email:");
+ 					as = name->d.rfc822Name;
+-					BIO_write(bio, ASN1_STRING_data(as),
++					BIO_write(bio, ASN1_STRING_get0_data(as),
+ 						  ASN1_STRING_length(as));
+ 					break;
+ 				case GEN_DNS:
+ 					BIO_puts(bio, "DNS:");
+ 					as = name->d.dNSName;
+-					BIO_write(bio, ASN1_STRING_data(as),
++					BIO_write(bio, ASN1_STRING_get0_data(as),
+ 						  ASN1_STRING_length(as));
+ 					break;
+ 				case GEN_URI:
+ 					BIO_puts(bio, "URI:");
+ 					as = name->d.uniformResourceIdentifier;
+-					BIO_write(bio, ASN1_STRING_data(as),
++					BIO_write(bio, ASN1_STRING_get0_data(as),
+ 						  ASN1_STRING_length(as));
+ 					break;
+ 				default:
+diff --git a/ext/openssl/xp_ssl.c b/ext/openssl/xp_ssl.c
+index 2578114..9841bc8 100644
+--- a/ext/openssl/xp_ssl.c
++++ b/ext/openssl/xp_ssl.c
+@@ -407,12 +407,12 @@ static zend_bool matches_san_list(
+ 			}
+ 			OPENSSL_free(cert_name);
+ 		} else if (san->type == GEN_IPADD) {
+-			if (san->d.iPAddress->length == 4) {
++			if (ASN1_STRING_length(san->d.iPAddress) == 4) {
+ 				sprintf(ipbuffer, "%d.%d.%d.%d",
+-					san->d.iPAddress->data[0],
+-					san->d.iPAddress->data[1],
+-					san->d.iPAddress->data[2],
+-					san->d.iPAddress->data[3]
++					ASN1_STRING_get0_data(san->d.iPAddress)[0],
++					ASN1_STRING_get0_data(san->d.iPAddress)[1],
++					ASN1_STRING_get0_data(san->d.iPAddress)[2],
++					ASN1_STRING_get0_data(san->d.iPAddress)[3]
+ 				);
+ 				if (strcasecmp(subject_name, (const char*)ipbuffer) == 0) {
+ 					return 1;
+@@ -954,6 +954,22 @@ static int set_local_cert(SSL_CTX *ctx, php_stream *stream TSRMLS_DC) /* {{{ */
+ }
+ /* }}} */
+ 
++static int php_openssl_get_proto_version(long method_value) /* {{{ */
++{
++	switch (method_value) {
++		case STREAM_CRYPTO_METHOD_SSLv3:
++			return SSL3_VERSION;
++		case STREAM_CRYPTO_METHOD_TLSv1_0:
++			return TLS1_VERSION;
++		case STREAM_CRYPTO_METHOD_TLSv1_1:
++			return TLS1_1_VERSION;
++		case STREAM_CRYPTO_METHOD_TLSv1_2:
++		default:
++			return TLS1_2_VERSION;
++	}
++}
++/* }}} */
++
+ static const SSL_METHOD *php_select_crypto_method(long method_value, int is_client TSRMLS_DC) /* {{{ */
+ {
+ 	if (method_value == STREAM_CRYPTO_METHOD_SSLv2) {
+@@ -965,18 +981,18 @@ static const SSL_METHOD *php_select_crypto_method(long method_value, int is_clie
+ 		return NULL;
+ #endif
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_SSLv3) {
+-#ifndef OPENSSL_NO_SSL3
+-		return is_client ? SSLv3_client_method() : SSLv3_server_method();
++#if OPENSSL_VERSION_NUMBER < 0x40000000L && !defined(OPENSSL_NO_SSL3)
++		return is_client ? TLS_client_method() : TLS_server_method();
+ #else
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING,
+ 				"SSLv3 support is not compiled into the OpenSSL library PHP is linked against");
+ 		return NULL;
+ #endif
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_TLSv1_0) {
+-		return is_client ? TLSv1_client_method() : TLSv1_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_TLSv1_1) {
+ #if OPENSSL_VERSION_NUMBER >= 0x10001001L
+-		return is_client ? TLSv1_1_client_method() : TLSv1_1_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ #else
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING,
+ 				"TLSv1.1 support is not compiled into the OpenSSL library PHP is linked against");
+@@ -984,7 +1000,7 @@ static const SSL_METHOD *php_select_crypto_method(long method_value, int is_clie
+ #endif
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_TLSv1_2) {
+ #if OPENSSL_VERSION_NUMBER >= 0x10001001L
+-		return is_client ? TLSv1_2_client_method() : TLSv1_2_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ #else
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING,
+ 				"TLSv1.2 support is not compiled into the OpenSSL library PHP is linked against");
+@@ -1511,6 +1527,19 @@ int php_openssl_setup_crypto(php_stream *stream,
+ 		return FAILURE;
+ 	}
+ 
++	/* OpenSSL 4.0 has no fixed-version methods: pin the version instead */
++	if ((method_flags & (method_flags-1)) == 0) {
++		int version = php_openssl_get_proto_version(method_flags);
++
++		if (!SSL_CTX_set_min_proto_version(sslsock->ctx, version) ||
++				!SSL_CTX_set_max_proto_version(sslsock->ctx, version)) {
++			php_error_docref(NULL TSRMLS_CC, E_WARNING, "Failed to set the protocol version");
++			SSL_CTX_free(sslsock->ctx);
++			sslsock->ctx = NULL;
++			return FAILURE;
++		}
++	}
++
+ #if OPENSSL_VERSION_NUMBER >= 0x0090806fL
+ 	if (GET_VER_OPT("no_ticket") && zend_is_true(*val)) {
+ 		ssl_ctx_options |= SSL_OP_NO_TICKET;
+@@ -2473,7 +2502,7 @@ php_stream *php_openssl_ssl_socket_factory(const char *proto, size_t protolen,
+ 		sslsock->method = STREAM_CRYPTO_METHOD_SSLv2_CLIENT;
+ #endif
+ 	} else if (strncmp(proto, "sslv3", protolen) == 0) {
+-#ifdef OPENSSL_NO_SSL3
++#if OPENSSL_VERSION_NUMBER >= 0x40000000L || defined(OPENSSL_NO_SSL3)
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING, "SSLv3 support is not compiled into the OpenSSL library PHP is linked against");
+ 		return NULL;
+ #else

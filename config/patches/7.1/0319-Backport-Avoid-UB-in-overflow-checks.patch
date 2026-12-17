@@ -1,0 +1,156 @@
+From: Nikita Popov <nikita.ppv@gmail.com>
+Date: Wed, 19 Jun 2019 11:58:42 +0200
+Subject: Backport "Avoid UB in overflow checks"
+
+Cherry-pick of bb940d9969e08853d92a09f7a02adc3228cf1c2c without
+the JIT parts.
+
+(cherry picked from commit 3a97b8b4f9f8ab20e9e62b9f63f95d167e308c20)
+(cherry picked from commit 7f13ca4e34eec123721e607873e331c22a3ffde8)
+(cherry picked from commit 41e34c3e22eced1153b1065e43f03149bd2b7756)
+---
+ NEWS                                   |  6 ++++++
+ ext/opcache/Optimizer/zend_inference.c | 20 ++++++++++++--------
+ ext/opcache/Optimizer/zend_inference.h |  8 ++++++++
+ ext/opcache/Optimizer/zend_ssa.c       | 15 +++------------
+ 4 files changed, 29 insertions(+), 20 deletions(-)
+
+diff --git a/NEWS b/NEWS
+index 76d0995..8efb104 100644
+--- a/NEWS
++++ b/NEWS
+@@ -1,6 +1,12 @@
+ PHP                                                                        NEWS
+ |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+ 
++Backported from 7.4.0
++
++- OPcache:
++  . Fixed overflow checks in range inference that the compiler could optimize
++    away, which made the optimizer hang. (Nikita)
++
+ Backported from 8.2.36
+ 
+ - CGI:
+diff --git a/ext/opcache/Optimizer/zend_inference.c b/ext/opcache/Optimizer/zend_inference.c
+index 56f35ca..835be93 100644
+--- a/ext/opcache/Optimizer/zend_inference.c
++++ b/ext/opcache/Optimizer/zend_inference.c
+@@ -554,19 +554,21 @@ static int zend_inference_calc_binary_op_range(
+ 				op2_min = OP2_MIN_RANGE();
+ 				op1_max = OP1_MAX_RANGE();
+ 				op2_max = OP2_MAX_RANGE();
+-				tmp->min = op1_min + op2_min;
+-				tmp->max = op1_max + op2_max;
+ 				if (OP1_RANGE_UNDERFLOW() ||
+ 					OP2_RANGE_UNDERFLOW() ||
+-					(op1_min < 0 && op2_min < 0 && tmp->min >= 0)) {
++					zend_add_will_overflow(op1_min, op2_min)) {
+ 					tmp->underflow = 1;
+ 					tmp->min = ZEND_LONG_MIN;
++				} else {
++					tmp->min = op1_min + op2_min;
+ 				}
+ 				if (OP1_RANGE_OVERFLOW() ||
+ 					OP2_RANGE_OVERFLOW() ||
+-					(op1_max > 0 && op2_max > 0 && tmp->max <= 0)) {
++					zend_add_will_overflow(op1_max, op2_max)) {
+ 					tmp->overflow = 1;
+ 					tmp->max = ZEND_LONG_MAX;
++				} else {
++					tmp->max = op1_max + op2_max;
+ 				}
+ 				return 1;
+ 			}
+@@ -577,19 +579,21 @@ static int zend_inference_calc_binary_op_range(
+ 				op2_min = OP2_MIN_RANGE();
+ 				op1_max = OP1_MAX_RANGE();
+ 				op2_max = OP2_MAX_RANGE();
+-				tmp->min = op1_min - op2_max;
+-				tmp->max = op1_max - op2_min;
+ 				if (OP1_RANGE_UNDERFLOW() ||
+ 					OP2_RANGE_OVERFLOW() ||
+-					(op1_min < 0 && op2_max > 0 && tmp->min >= 0)) {
++					zend_sub_will_overflow(op1_min, op2_max)) {
+ 					tmp->underflow = 1;
+ 					tmp->min = ZEND_LONG_MIN;
++				} else {
++					tmp->min = op1_min - op2_max;
+ 				}
+ 				if (OP1_RANGE_OVERFLOW() ||
+ 					OP2_RANGE_UNDERFLOW() ||
+-					(op1_max > 0 && op2_min < 0 && tmp->max <= 0)) {
++					zend_sub_will_overflow(op1_max, op2_min)) {
+ 					tmp->overflow = 1;
+ 					tmp->max = ZEND_LONG_MAX;
++				} else {
++					tmp->max = op1_max - op2_min;
+ 				}
+ 				return 1;
+ 			}
+diff --git a/ext/opcache/Optimizer/zend_inference.h b/ext/opcache/Optimizer/zend_inference.h
+index f71181c..4d38642 100644
+--- a/ext/opcache/Optimizer/zend_inference.h
++++ b/ext/opcache/Optimizer/zend_inference.h
+@@ -236,6 +236,14 @@ DEFINE_SSA_OP_DEF_INFO(result)
+ #define OP2_DATA_DEF_INFO()     (_ssa_op2_def_info(op_array, ssa, (opline+1)))
+ #define RES_INFO()              (_ssa_result_def_info(op_array, ssa, opline))
+ 
++static zend_always_inline zend_bool zend_add_will_overflow(zend_long a, zend_long b) {
++	return (b > 0 && a > ZEND_LONG_MAX - b)
++		|| (b < 0 && a < ZEND_LONG_MIN - b);
++}
++static zend_always_inline zend_bool zend_sub_will_overflow(zend_long a, zend_long b) {
++	return (b > 0 && a < ZEND_LONG_MIN + b)
++		|| (b < 0 && a > ZEND_LONG_MAX + b);
++}
+ 
+ BEGIN_EXTERN_C()
+ 
+diff --git a/ext/opcache/Optimizer/zend_ssa.c b/ext/opcache/Optimizer/zend_ssa.c
+index 5e5e8c2..68d03bb 100644
+--- a/ext/opcache/Optimizer/zend_ssa.c
++++ b/ext/opcache/Optimizer/zend_ssa.c
+@@ -214,15 +214,6 @@ static int find_adjusted_tmp_var(const zend_op_array *op_array, uint32_t build_f
+ }
+ /* }}} */
+ 
+-static inline zend_bool add_will_overflow(zend_long a, zend_long b) {
+-	return (b > 0 && a > ZEND_LONG_MAX - b)
+-		|| (b < 0 && a < ZEND_LONG_MIN - b);
+-}
+-static inline zend_bool sub_will_overflow(zend_long a, zend_long b) {
+-	return (b > 0 && a < ZEND_LONG_MIN + b)
+-		|| (b < 0 && a > ZEND_LONG_MAX + b);
+-}
+-
+ /* e-SSA construction: Pi placement (Pi is actually a Phi with single
+  * source and constraint).
+  * Order of Phis is importent, Pis must be placed before Phis
+@@ -284,7 +275,7 @@ static void place_essa_pis(
+ 			}
+ 
+ 			if (var1 >= 0 && var2 >= 0) {
+-				if (!sub_will_overflow(val1, val2) && !sub_will_overflow(val2, val1)) {
++				if (!zend_sub_will_overflow(val1, val2) && !zend_sub_will_overflow(val2, val1)) {
+ 					zend_long tmp = val1;
+ 					val1 -= val2;
+ 					val2 -= tmp;
+@@ -309,7 +300,7 @@ static void place_essa_pis(
+ 				} else {
+ 					var1 = -1;
+ 				}
+-				if (!add_will_overflow(val2, add_val2)) {
++				if (!zend_add_will_overflow(val2, add_val2)) {
+ 					val2 += add_val2;
+ 				} else {
+ 					var1 = -1;
+@@ -330,7 +321,7 @@ static void place_essa_pis(
+ 				} else {
+ 					var2 = -1;
+ 				}
+-				if (!add_will_overflow(val1, add_val1)) {
++				if (!zend_add_will_overflow(val1, add_val1)) {
+ 					val1 += add_val1;
+ 				} else {
+ 					var2 = -1;

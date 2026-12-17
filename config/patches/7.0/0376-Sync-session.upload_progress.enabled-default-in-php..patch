@@ -1,0 +1,60 @@
+From: Kamil Tekiela <tekiela246@gmail.com>
+Date: Thu, 26 Nov 2026 15:48:24 +0000
+Subject: Sync `session.upload_progress.enabled` default in
+ `php.ini-{development,production}` (#25743)
+
+Co-authored-by: Jorg Adam Sowa <jorg.sowa@gmail.com>
+(cherry picked from commit f3e0496e5afa6887cad28a65fc5ba66f2742dcbd)
+(cherry picked from commit 864f6547bceae0493389c1e7dcca79dfe9e03542)
+(cherry picked from commit 6260204990a37a77ba9fa129970e8785f0535319)
+(cherry picked from commit 6585af9b448b3c8342a4989e655185cb3de88673)
+(cherry picked from commit 9df9c2f085182a17616c88567c116d0502163458)
+(cherry picked from commit f142ea8fee82f3809a9368eb8b663e7859ec22d0)
+(cherry picked from commit c703be918be3bd2af844a8c641f4119fdc510b80)
+---
+ php.ini-development | 9 +++++----
+ php.ini-production  | 9 +++++----
+ 2 files changed, 10 insertions(+), 8 deletions(-)
+
+diff --git a/php.ini-development b/php.ini-development
+index 5d6a703..594cac3 100644
+--- a/php.ini-development
++++ b/php.ini-development
+@@ -1519,11 +1519,12 @@ session.hash_bits_per_character = 5
+ url_rewriter.tags = "a=href,area=href,frame=src,input=src,form=fakeentry"
+ 
+ ; Enable upload progress tracking in $_SESSION
+-; Default Value: On
+-; Development Value: On
+-; Production Value: On
++; When On, session INI settings cannot be changed at runtime.
++; Default Value: Off
++; Development Value: Off
++; Production Value: Off
+ ; http://php.net/session.upload-progress.enabled
+-;session.upload_progress.enabled = On
++;session.upload_progress.enabled = Off
+ 
+ ; Cleanup the progress information as soon as all POST data has been read
+ ; (i.e. upload completed).
+diff --git a/php.ini-production b/php.ini-production
+index 4501f73..d60bbfd 100644
+--- a/php.ini-production
++++ b/php.ini-production
+@@ -1513,11 +1513,12 @@ session.hash_bits_per_character = 5
+ url_rewriter.tags = "a=href,area=href,frame=src,input=src,form=fakeentry"
+ 
+ ; Enable upload progress tracking in $_SESSION
+-; Default Value: On
+-; Development Value: On
+-; Production Value: On
++; When On, session INI settings cannot be changed at runtime.
++; Default Value: Off
++; Development Value: Off
++; Production Value: Off
+ ; http://php.net/session.upload-progress.enabled
+-;session.upload_progress.enabled = On
++;session.upload_progress.enabled = Off
+ 
+ ; Cleanup the progress information as soon as all POST data has been read
+ ; (i.e. upload completed).

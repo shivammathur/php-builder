@@ -1,0 +1,325 @@
+From: Alexandre Daubois <alex.daubois@gmail.com>
+Date: Tue, 3 Nov 2026 10:40:45 +0100
+Subject: Fix GHSA-m3cq-rxj5-32q9: reject self-referential schema attribute
+ ref fix-up
+
+(cherry picked from commit f5c2909bb4e0afbfe102e427f20520afcd82c90a)
+(cherry picked from commit 2fc5543814f6af0d46daa01c3ca3ebbc702a9120)
+(cherry picked from commit 2103cf429e362f76c6138a9130b2baf2601a76e7)
+(cherry picked from commit 42ec0ee266c5a30185869105ced14d2ac738a528)
+(cherry picked from commit 4544ce6ada31fa4d6b3f6e680cf1c794cce8b23a)
+(cherry picked from commit 381a6e08f44eb0137c8e0a65c2b32e5c46cf37c8)
+---
+ ext/soap/php_schema.c                              |  9 +++++++
+ ext/soap/php_sdl.h                                 |  1 +
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt        | 24 +++++++++++++++++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt     | 12 +++++++++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt            | 22 ++++++++++++++++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9/cycle.xsd       |  4 +++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9/inline.wsdl     |  8 ++++++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9/ref.wsdl        | 30 ++++++++++++++++++++++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9/server.wsdl     | 18 +++++++++++++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9/unprefixed.wsdl |  8 ++++++
+ .../GHSA-m3cq-rxj5-32q9/wsdl-import-wsdl.wsdl      |  4 +++
+ .../tests/GHSA-m3cq-rxj5-32q9/wsdl-import-xsd.wsdl |  4 +++
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-import.wsdl |  8 ++++++
+ .../tests/GHSA-m3cq-rxj5-32q9/xsd-include.wsdl     |  8 ++++++
+ .../tests/GHSA-m3cq-rxj5-32q9/xsd-redefine.wsdl    |  8 ++++++
+ 15 files changed, 168 insertions(+)
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/cycle.xsd
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/inline.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/ref.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/server.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/unprefixed.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-wsdl.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-xsd.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-import.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-include.wsdl
+ create mode 100644 ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-redefine.wsdl
+
+diff --git a/ext/soap/php_schema.c b/ext/soap/php_schema.c
+index 0f43644..320d2ad 100644
+--- a/ext/soap/php_schema.c
++++ b/ext/soap/php_schema.c
+@@ -2090,7 +2090,12 @@ static void schema_attribute_fixup(sdlCtx *ctx, sdlAttributePtr attr)
+ 		if (ctx->attributes != NULL) {
+ 			tmp = (sdlAttributePtr)schema_find_by_ref(ctx->attributes, attr->ref);
+ 			if (tmp) {
++				if (zend_hash_index_find_ptr(&ctx->fixupInProgress, (zend_ulong)(uintptr_t)tmp) != NULL) {
++					soap_error1(E_ERROR, "Parsing Schema: recursive attribute 'ref' attribute '%s'", attr->ref);
++				}
++				zend_hash_index_add_ptr(&ctx->fixupInProgress, (zend_ulong)(uintptr_t)tmp, tmp);
+ 				schema_attribute_fixup(ctx, tmp);
++				zend_hash_index_del(&ctx->fixupInProgress, (zend_ulong)(uintptr_t)tmp);
+ 				if (tmp->name != NULL && attr->name == NULL) {
+ 					attr->name = estrdup(tmp->name);
+ 				}
+@@ -2284,6 +2289,8 @@ void schema_pass2(sdlCtx *ctx)
+ 	sdlAttributePtr attr;
+ 	sdlTypePtr type;
+ 
++	zend_hash_init(&ctx->fixupInProgress, 0, NULL, NULL, 0);
++
+ 	if (ctx->attributes) {
+ 		ZEND_HASH_FOREACH_PTR(ctx->attributes, attr) {
+ 			schema_attribute_fixup(ctx, attr);
+@@ -2317,6 +2324,8 @@ void schema_pass2(sdlCtx *ctx)
+ 		zend_hash_destroy(ctx->attributeGroups);
+ 		efree(ctx->attributeGroups);
+ 	}
++
++	zend_hash_destroy(&ctx->fixupInProgress);
+ }
+ 
+ void delete_model(zval *zv)
+diff --git a/ext/soap/php_sdl.h b/ext/soap/php_sdl.h
+index 54ba983..d0baf4c 100644
+--- a/ext/soap/php_sdl.h
++++ b/ext/soap/php_sdl.h
+@@ -76,6 +76,7 @@ typedef struct sdlCtx {
+ 
+ 	HashTable *attributes;       /* array of sdlAttributePtr */
+ 	HashTable *attributeGroups;  /* array of sdlTypesPtr */
++	HashTable fixupInProgress;
+ 	php_stream_context *context;
+ 	zval               old_header;
+ } sdlCtx;
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt
+new file mode 100644
+index 0000000..4e32d9a
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt
+@@ -0,0 +1,24 @@
++--TEST--
++GHSA-m3cq-rxj5-32q9: attribute refs to a named global attribute still resolve
++--EXTENSIONS--
++soap
++--FILE--
++<?php
++$client = new SoapClient(__DIR__ . '/GHSA-m3cq-rxj5-32q9/ref.wsdl', ['cache_wsdl' => WSDL_CACHE_NONE]);
++var_dump($client->__getTypes());
++?>
++--EXPECT--
++array(3) {
++  [0]=>
++  string(30) "struct first {
++ string lang;
++}"
++  [1]=>
++  string(31) "struct second {
++ string lang;
++}"
++  [2]=>
++  string(32) "struct grouped {
++ string lang;
++}"
++}
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt
+new file mode 100644
+index 0000000..68a3344
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt
+@@ -0,0 +1,12 @@
++--TEST--
++GHSA-m3cq-rxj5-32q9: SoapServer rejects a self-referential global attribute from an unused imported schema
++--EXTENSIONS--
++soap
++--FILE--
++<?php
++new SoapServer(__DIR__ . '/GHSA-m3cq-rxj5-32q9/server.wsdl', ['cache_wsdl' => WSDL_CACHE_NONE]);
++echo "unreachable\n";
++?>
++--EXPECT--
++<?xml version="1.0" encoding="UTF-8"?>
++<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt b/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt
+new file mode 100644
+index 0000000..b251e3c
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt
+@@ -0,0 +1,22 @@
++--TEST--
++GHSA-m3cq-rxj5-32q9: self-referential global schema attribute is rejected
++--EXTENSIONS--
++soap
++--FILE--
++<?php
++foreach (['inline', 'unprefixed', 'wsdl-import-wsdl', 'wsdl-import-xsd', 'xsd-import', 'xsd-include', 'xsd-redefine'] as $fixture) {
++    try {
++        new SoapClient(__DIR__ . "/GHSA-m3cq-rxj5-32q9/$fixture.wsdl", ['cache_wsdl' => WSDL_CACHE_NONE]);
++    } catch (SoapFault $e) {
++        echo "$fixture: {$e->getMessage()}\n";
++    }
++}
++?>
++--EXPECT--
++inline: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'
++unprefixed: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute ':A'
++wsdl-import-wsdl: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'
++wsdl-import-xsd: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'
++xsd-import: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'
++xsd-include: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'
++xsd-redefine: SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/cycle.xsd b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/cycle.xsd
+new file mode 100644
+index 0000000..01ba90e
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/cycle.xsd
+@@ -0,0 +1,4 @@
++<?xml version="1.0"?>
++<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:cycle">
++ <xsd:attribute ref="undeclared:A"/>
++</xsd:schema>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/inline.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/inline.wsdl
+new file mode 100644
+index 0000000..c750328
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/inline.wsdl
+@@ -0,0 +1,8 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:cycle" targetNamespace="urn:cycle">
++ <types>
++  <xsd:schema targetNamespace="urn:cycle">
++   <xsd:attribute ref="tns:A"/>
++  </xsd:schema>
++ </types>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/ref.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/ref.wsdl
+new file mode 100644
+index 0000000..55792c2
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/ref.wsdl
+@@ -0,0 +1,30 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:ref" targetNamespace="urn:ref">
++ <types>
++  <xsd:schema targetNamespace="urn:ref">
++   <xsd:attribute name="lang" type="xsd:string"/>
++   <xsd:attributeGroup name="g">
++    <xsd:attribute ref="tns:lang"/>
++   </xsd:attributeGroup>
++   <xsd:complexType name="first">
++    <xsd:attribute ref="tns:lang"/>
++   </xsd:complexType>
++   <xsd:complexType name="second">
++    <xsd:attribute ref="tns:lang"/>
++   </xsd:complexType>
++   <xsd:complexType name="grouped">
++    <xsd:attributeGroup ref="tns:g"/>
++   </xsd:complexType>
++  </xsd:schema>
++ </types>
++ <message name="m"><part name="p" type="tns:first"/></message>
++ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
++ <binding name="b" type="tns:pt">
++  <soap:binding style="rpc" transport="http://schemas.xmlsoap.org/soap/http"/>
++  <operation name="op">
++   <soap:operation soapAction="op"/>
++   <input><soap:body use="literal" namespace="urn:ref"/></input>
++  </operation>
++ </binding>
++ <service name="s"><port name="p" binding="tns:b"><soap:address location="http://localhost/"/></port></service>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/server.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/server.wsdl
+new file mode 100644
+index 0000000..e49a305
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/server.wsdl
+@@ -0,0 +1,18 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:main" targetNamespace="urn:main">
++ <types>
++  <xsd:schema targetNamespace="urn:main">
++   <xsd:import namespace="urn:cycle" schemaLocation="cycle.xsd"/>
++  </xsd:schema>
++ </types>
++ <message name="m"><part name="p" type="xsd:string"/></message>
++ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
++ <binding name="b" type="tns:pt">
++  <soap:binding style="rpc" transport="http://schemas.xmlsoap.org/soap/http"/>
++  <operation name="op">
++   <soap:operation soapAction="op"/>
++   <input><soap:body use="literal" namespace="urn:main"/></input>
++  </operation>
++ </binding>
++ <service name="s"><port name="p" binding="tns:b"><soap:address location="http://localhost/"/></port></service>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/unprefixed.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/unprefixed.wsdl
+new file mode 100644
+index 0000000..6485367
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/unprefixed.wsdl
+@@ -0,0 +1,8 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
++ <types>
++  <xsd:schema>
++   <xsd:attribute ref="A"/>
++  </xsd:schema>
++ </types>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-wsdl.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-wsdl.wsdl
+new file mode 100644
+index 0000000..3cdc341
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-wsdl.wsdl
+@@ -0,0 +1,4 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/">
++ <import namespace="urn:cycle" location="inline.wsdl"/>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-xsd.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-xsd.wsdl
+new file mode 100644
+index 0000000..f0c3c30
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/wsdl-import-xsd.wsdl
+@@ -0,0 +1,4 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/">
++ <import namespace="urn:cycle" location="cycle.xsd"/>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-import.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-import.wsdl
+new file mode 100644
+index 0000000..d81d246
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-import.wsdl
+@@ -0,0 +1,8 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
++ <types>
++  <xsd:schema targetNamespace="urn:main">
++   <xsd:import namespace="urn:cycle" schemaLocation="cycle.xsd"/>
++  </xsd:schema>
++ </types>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-include.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-include.wsdl
+new file mode 100644
+index 0000000..e95f7ac
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-include.wsdl
+@@ -0,0 +1,8 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
++ <types>
++  <xsd:schema targetNamespace="urn:cycle">
++   <xsd:include schemaLocation="cycle.xsd"/>
++  </xsd:schema>
++ </types>
++</definitions>
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-redefine.wsdl b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-redefine.wsdl
+new file mode 100644
+index 0000000..1242ad7
+--- /dev/null
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9/xsd-redefine.wsdl
+@@ -0,0 +1,8 @@
++<?xml version="1.0"?>
++<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
++ <types>
++  <xsd:schema targetNamespace="urn:cycle">
++   <xsd:redefine schemaLocation="cycle.xsd"/>
++  </xsd:schema>
++ </types>
++</definitions>

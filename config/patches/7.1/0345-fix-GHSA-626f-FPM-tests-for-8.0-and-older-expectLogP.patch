@@ -1,0 +1,40 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:42:06 +0100
+Subject: fix GHSA-626f FPM tests for 8.0 and older (expectLogPattern() takes
+ no timeout)
+
+(cherry picked from commit cf34e89a0f5e81ff02e658bd066169bebaa67103)
+(cherry picked from commit c3b4b7ad826aea8c5d1b91d1f8d00f0d02109d16)
+(cherry picked from commit 6c6d74a24d62de6090e072db618db29a115d7668)
+(cherry picked from commit f60571d5bd98f92259a25f671f2fd5ea258f7a94)
+---
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt | 2 +-
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt            | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+index 7c00fc5..11edb2f 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+@@ -66,7 +66,7 @@ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+ 
+-$tester->expectLogPattern('/child \d+ exited with code \d+/', timeoutSeconds: 5);
++$tester->expectLogPattern('/child \d+ exited with code \d+/');
+ var_dump(glob($uploadDir . '/*'));
+ 
+ $tester->terminate();
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+index 193c7aa..dd90c63 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+@@ -68,7 +68,7 @@ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+ 
+-$tester->expectLogPattern('/child \d+ exited with code \d+/', timeoutSeconds: 5);
++$tester->expectLogPattern('/child \d+ exited with code \d+/');
+ var_dump(glob($uploadDir . '/*'));
+ 
+ $tester->terminate();

@@ -1,0 +1,97 @@
+From: Ilija Tovilo <ilija.tovilo@me.com>
+Date: Sat, 2 May 2026 01:49:34 +0200
+Subject: Backport compatibility changes for OpenSSL 4.0
+
+This backports:
+
+- 266f85f4e89957a02142f5fc9baea723d57bd90b
+- ff1bb13315740a80c8072acb91d82ee3aed86c9d
+
+(cherry picked from commit 19255f4b784cedf6dd4bb21e97def348d335dd69)
+(cherry picked from commit 214078149f33578b2a4a04563825733fb97d8bd4)
+(cherry picked from commit e7837df2a3502357bd412f62d6518a7e2c5cf721)
+(cherry picked from commit c401bd7dce0cd92defed3795dadbe55f2545c84a)
+(cherry picked from commit 4789e8b61332656f6c468f4da107884d70576714)
+(cherry picked from commit 6b7bed1732dcffc3b38f3b544bf36e199f49a50b)
+(cherry picked from commit e7168a8eaad5fc0c4909034e6547a0f476a64d66)
+---
+ NEWS                  |  3 +++
+ ext/openssl/openssl.c | 10 +++++-----
+ ext/openssl/xp_ssl.c  | 10 +++++-----
+ 3 files changed, 13 insertions(+), 10 deletions(-)
+
+diff --git a/NEWS b/NEWS
+index b9f1bee..fbecfa7 100644
+--- a/NEWS
++++ b/NEWS
+@@ -104,6 +104,9 @@ Backported from 8.2.31
+   . Fixed GHSA-7qg2-v9fj-4mwv (XSS within status endpoint). (CVE-2026-6735)
+     (Jakub Zelenka)
+ 
++- OpenSSL:
++  . Fix compatibility issues with OpenSSL 4.0. (jordikroon, Remi)
++
+ - SOAP:
+   . Fixed GHSA-85c2-q967-79q5 (Stale SOAP_GLOBAL(ref_map) pointer with Apache
+     Map). (CVE-2026-6722) (ilutov)
+diff --git a/ext/openssl/openssl.c b/ext/openssl/openssl.c
+index 03af9b3..87e8058 100644
+--- a/ext/openssl/openssl.c
++++ b/ext/openssl/openssl.c
+@@ -877,7 +877,7 @@ static void add_assoc_name_entry(zval * val, char * key, X509_NAME * name, int s
+ 
+ static void add_assoc_asn1_string(zval * val, char * key, ASN1_STRING * str) /* {{{ */
+ {
+-	add_assoc_stringl(val, key, (char *)str->data, str->length);
++	add_assoc_stringl(val, key, (char *)ASN1_STRING_get0_data(str), ASN1_STRING_length(str));
+ }
+ /* }}} */
+ 
+@@ -910,12 +910,12 @@ static time_t asn1_time_to_time_t(ASN1_UTCTIME * timestr) /* {{{ */
+ 	}
+ 
+ 	if (timestr_len < 13 && timestr_len != 11) {
+-		php_error_docref(NULL, E_WARNING, "unable to parse time string %s correctly", timestr->data);
++		php_error_docref(NULL, E_WARNING, "unable to parse time string %s correctly", ASN1_STRING_get0_data(timestr));
+ 		return (time_t)-1;
+ 	}
+ 
+ 	if (ASN1_STRING_type(timestr) == V_ASN1_GENERALIZEDTIME && timestr_len < 15) {
+-		php_error_docref(NULL, E_WARNING, "unable to parse time string %s correctly", timestr->data);
++		php_error_docref(NULL, E_WARNING, "unable to parse time string %s correctly", ASN1_STRING_get0_data(timestr));
+ 		return (time_t)-1;
+ 	}
+ 
+@@ -2115,8 +2115,8 @@ static int openssl_x509v3_subjectAltName(BIO *bio, X509_EXTENSION *extension)
+ 	}
+ 
+ 	extension_data = X509_EXTENSION_get_data(extension);
+-	p = extension_data->data;
+-	length = extension_data->length;
++	p = ASN1_STRING_get0_data(extension_data);
++	length = ASN1_STRING_length(extension_data);
+ 	if (method->it) {
+ 		names = (GENERAL_NAMES*) (ASN1_item_d2i(NULL, &p, length,
+ 			ASN1_ITEM_ptr(method->it)));
+diff --git a/ext/openssl/xp_ssl.c b/ext/openssl/xp_ssl.c
+index cafaea5..cfd44f1 100644
+--- a/ext/openssl/xp_ssl.c
++++ b/ext/openssl/xp_ssl.c
+@@ -435,12 +435,12 @@ static zend_bool matches_san_list(
+ 			}
+ 			OPENSSL_free(cert_name);
+ 		} else if (san->type == GEN_IPADD) {
+-			if (san->d.iPAddress->length == 4) {
++			if (ASN1_STRING_length(san->d.iPAddress) == 4) {
+ 				sprintf(ipbuffer, "%d.%d.%d.%d",
+-					san->d.iPAddress->data[0],
+-					san->d.iPAddress->data[1],
+-					san->d.iPAddress->data[2],
+-					san->d.iPAddress->data[3]
++					ASN1_STRING_get0_data(san->d.iPAddress)[0],
++					ASN1_STRING_get0_data(san->d.iPAddress)[1],
++					ASN1_STRING_get0_data(san->d.iPAddress)[2],
++					ASN1_STRING_get0_data(san->d.iPAddress)[3]
+ 				);
+ 				if (strcasecmp(subject_name, (const char*)ipbuffer) == 0) {
+ 					return 1;

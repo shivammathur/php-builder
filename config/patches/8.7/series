@@ -47,4 +47,4 @@
 0047-Skip-gd-tests-that-need-the-bundled-libgd.patch
 0048-Skip-enchant-bug13181-test-without-the-en-dictionary.patch
 0049-Accept-the-system-tzdata-version-in-timezone_version.patch
-0052-Retain-ZEND_RETURN_VALUE-for-PECL-compatibility.patch
+0050-Retain-ZEND_RETURN_VALUE-for-PECL-compatibility.patch

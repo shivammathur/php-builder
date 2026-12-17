@@ -1,0 +1,513 @@
+From: Jakub Zelenka <bukka@php.net>
+Date: Mon, 30 Nov 2026 17:26:49 +0100
+Subject: Fix GHSA-q3c8-9r63-7m6r: stop Apache request after include bailout
+
+A script included by virtual() or SSI runs inside the active request and
+shares its variables. If it bails out while running, its frames are left
+on the VM stack and the variables are not handed back, so the including
+script continues with freed values and stale stack slots.
+
+Do not resume the including script in that case. The bailout is recorded
+and the request bails out as well once Apache has returned to PHP. The
+request still continues if the included script exits, throws or exceeds
+the memory limit.
+
+(cherry picked from commit 281b94760aea8cb68a7f4b0da70f71d554aa1817)
+(cherry picked from commit fbc41fc96c1447004d60122b9aeef928b6c231fa)
+(cherry picked from commit 38f2e772571a2c1361f61d32405f102a5f66581c)
+(cherry picked from commit 66042e3ffadea4f15a7ca3bb00cc73feaa1e1b1d)
+(cherry picked from commit a84acc89e900236630604ca2fdaaaec950ce9691)
+(cherry picked from commit c8d5e2b90370b8e19d5f0f2fa0ba8c6c2261f3c5)
+(cherry picked from commit 47cf9fd45742718be60b7fec275f084ff7e9b808)
+(cherry picked from commit 2c9860852cd86f43c9671f2773969e15c2550fdc)
+---
+ sapi/apache2handler/php_apache.h                   | 10 +++
+ sapi/apache2handler/php_functions.c                | 15 +++--
+ sapi/apache2handler/sapi_apache2.c                 | 39 ++++++++++-
+ .../tests/include-ssi-compile-error.phpt           | 72 ++++++++++++++++++++
+ .../tests/include-ssi-fatal-error.phpt             | 64 ++++++++++++++++++
+ sapi/apache2handler/tests/virtual-fatal-error.phpt | 77 ++++++++++++++++++++++
+ .../tests/virtual-fatal-variables.phpt             | 57 ++++++++++++++++
+ 7 files changed, 325 insertions(+), 9 deletions(-)
+ create mode 100644 sapi/apache2handler/tests/include-ssi-compile-error.phpt
+ create mode 100644 sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+ create mode 100644 sapi/apache2handler/tests/virtual-fatal-error.phpt
+ create mode 100644 sapi/apache2handler/tests/virtual-fatal-variables.phpt
+
+diff --git a/sapi/apache2handler/php_apache.h b/sapi/apache2handler/php_apache.h
+index 7b871a0..cbbb318 100644
+--- a/sapi/apache2handler/php_apache.h
++++ b/sapi/apache2handler/php_apache.h
+@@ -55,6 +55,8 @@ typedef struct php_struct {
+ 	const char *deferred_handler;
+ 	struct ap_filter_t *deferred_filter;
+ 	int deferred_keepalive;
++	/* Defer the bailout of an include until Apache returns. */
++	zend_bool bailout;
+ } php_struct;
+ 
+ static inline zend_bool php_apache_request_interrupted(php_struct *ctx)
+@@ -62,6 +64,14 @@ static inline zend_bool php_apache_request_interrupted(php_struct *ctx)
+ 	return ctx->request_error || ctx->deferred_request || ctx->response_finished;
+ }
+ 
++static inline void php_apache_resume_bailout(php_struct *ctx)
++{
++	if (ctx->bailout) {
++		ctx->bailout = 0;
++		zend_bailout();
++	}
++}
++
+ void *merge_php_config(apr_pool_t *p, void *base_conf, void *new_conf);
+ void *create_php_config(apr_pool_t *p, char *dummy);
+ char *get_php_config(void *conf, char *name, size_t name_len);
+diff --git a/sapi/apache2handler/php_functions.c b/sapi/apache2handler/php_functions.c
+index 5736d61..252e0e3 100644
+--- a/sapi/apache2handler/php_functions.c
++++ b/sapi/apache2handler/php_functions.c
+@@ -76,12 +76,13 @@ PHP_FUNCTION(virtual)
+ 	int filename_len;
+ 	request_rec *rr;
+ 	php_struct *ctx = SG(server_context);
+-	int flush_status = 0;
++	int flush_status = 0, status;
+ 
+ 	if (zend_parse_parameters(ZEND_NUM_ARGS() TSRMLS_CC, "p", &filename, &filename_len) == FAILURE) {
+ 		return;
+ 	}
+-	if (php_apache_request_interrupted(ctx)) {
++	if (php_apache_request_interrupted(ctx) || ctx->bailout) {
++		php_apache_resume_bailout(ctx);
+ 		RETURN_FALSE;
+ 	}
+ 
+@@ -105,8 +106,9 @@ PHP_FUNCTION(virtual)
+ 	if (!php_apache_request_interrupted(ctx)) {
+ 		flush_status = ap_rflush(rr->main);
+ 	}
+-	if (php_apache_request_interrupted(ctx)) {
++	if (php_apache_request_interrupted(ctx) || ctx->bailout) {
+ 		ap_destroy_sub_req(rr);
++		php_apache_resume_bailout(ctx);
+ 		if (flush_status < 0) {
+ 			php_handle_aborted_connection();
+ 		}
+@@ -121,12 +123,13 @@ PHP_FUNCTION(virtual)
+ 		php_handle_aborted_connection();
+ 	}
+ 
+-	if (ap_run_sub_req(rr)) {
++	status = ap_run_sub_req(rr);
++	ap_destroy_sub_req(rr);
++	php_apache_resume_bailout(ctx);
++	if (status) {
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING, "Unable to include '%s' - request execution failed", filename);
+-		ap_destroy_sub_req(rr);
+ 		RETURN_FALSE;
+ 	}
+-	ap_destroy_sub_req(rr);
+ 	RETURN_TRUE;
+ }
+ /* }}} */
+diff --git a/sapi/apache2handler/sapi_apache2.c b/sapi/apache2handler/sapi_apache2.c
+index 699aacd..065ca4b 100644
+--- a/sapi/apache2handler/sapi_apache2.c
++++ b/sapi/apache2handler/sapi_apache2.c
+@@ -93,6 +93,7 @@ php_apache_sapi_ub_write(const char *str, uint str_length TSRMLS_DC)
+ {
+ 	request_rec *r;
+ 	php_struct *ctx;
++	int status;
+ 
+ 	ctx = SG(server_context);
+ 	r = ctx->r;
+@@ -100,7 +101,9 @@ php_apache_sapi_ub_write(const char *str, uint str_length TSRMLS_DC)
+ 	if (php_apache_request_interrupted(ctx)) {
+ 		return str_length;
+ 	}
+-	if (ap_rwrite(str, str_length, r) < 0) {
++	status = ap_rwrite(str, str_length, r);
++	php_apache_resume_bailout(ctx);
++	if (status < 0) {
+ 		php_handle_aborted_connection();
+ 	}
+ 
+@@ -239,6 +242,7 @@ php_apache_sapi_read_post(char *buf, uint count_bytes TSRMLS_DC)
+ 		buf += len;
+ 		len = count_bytes - tlen;
+ 	}
++	php_apache_resume_bailout(ctx);
+ 
+ 	return tlen;
+ }
+@@ -368,6 +372,7 @@ php_apache_sapi_flush(void *server_context)
+ {
+ 	php_struct *ctx;
+ 	request_rec *r;
++	int status;
+ 	TSRMLS_FETCH();
+ 
+ 	ctx = server_context;
+@@ -383,7 +388,9 @@ php_apache_sapi_flush(void *server_context)
+ 	r->status = SG(sapi_headers).http_response_code;
+ 	SG(headers_sent) = 1;
+ 
+-	if (ap_rflush(r) < 0 || r->connection->aborted) {
++	status = ap_rflush(r);
++	php_apache_resume_bailout(ctx);
++	if (status < 0 || r->connection->aborted) {
+ 		php_handle_aborted_connection();
+ 	}
+ }
+@@ -684,6 +691,12 @@ static int php_handler(request_rec *r)
+ 	apr_bucket *bucket;
+ 	apr_status_t rv;
+ 	request_rec * volatile parent_req = NULL;
++	zend_vm_stack vm_stack = NULL;
++	void **vm_stack_top = NULL;
++	zend_execute_data *current_execute_data;
++	zend_op_array *active_op_array;
++	zval **return_value_ptr_ptr;
++	zend_bool in_execution;
+ 	TSRMLS_FETCH();
+ 
+ #define PHPAP_INI_OFF php_apache_ini_dtor(r, parent_req TSRMLS_CC);
+@@ -697,7 +710,7 @@ static int php_handler(request_rec *r)
+ 					|| !(r->finfo.protection & APR_UEXECUTE))) {
+ 			return DECLINED;
+ 		}
+-		if (php_apache_request_interrupted(ctx)
++		if (php_apache_request_interrupted(ctx) || ctx->bailout
+ 				|| ctx->state == PHP_APACHE_STARTING || !EG(active)
+ 				|| !php_apache_is_include(r, ctx)) {
+ 			return php_apache_defer_request(r, ctx);
+@@ -766,7 +779,15 @@ static int php_handler(request_rec *r)
+ 
+ if (ctx == NULL) {
+ 	EG(bailout) = NULL;
++} else {
++	/* The executor is active only inside a request. */
++	vm_stack = EG(argument_stack);
++	vm_stack_top = vm_stack->top;
+ }
++current_execute_data = EG(current_execute_data);
++active_op_array = EG(active_op_array);
++return_value_ptr_ptr = EG(return_value_ptr_ptr);
++in_execution = EG(in_execution);
+ zend_try {
+ 
+ 	if (ctx == NULL) {
+@@ -823,6 +844,18 @@ zend_try {
+ 			apr_psprintf(ctx->r->pool, "%" APR_SIZE_T_FMT, zend_memory_peak_usage(1 TSRMLS_CC)));
+ 	}
+ 
++} zend_catch {
++	if (parent_req && (EG(argument_stack) != vm_stack || vm_stack->top != vm_stack_top)) {
++		/* The request cannot continue after a bailout in a running include. */
++		ctx->bailout = 1;
++	} else if (parent_req) {
++		/* The including script continues, so restore what the bailout has reset
++		 * and what zend_execute_scripts() could not restore. */
++		EG(current_execute_data) = current_execute_data;
++		EG(active_op_array) = active_op_array;
++		EG(return_value_ptr_ptr) = return_value_ptr_ptr;
++		EG(in_execution) = in_execution;
++	}
+ } zend_end_try();
+ 
+ 	if (!parent_req) {
+diff --git a/sapi/apache2handler/tests/include-ssi-compile-error.phpt b/sapi/apache2handler/tests/include-ssi-compile-error.phpt
+new file mode 100644
+index 0000000..6d698ae
+--- /dev/null
++++ b/sapi/apache2handler/tests/include-ssi-compile-error.phpt
+@@ -0,0 +1,72 @@
++--TEST--
++Apache: Compile error in the script included by SSI output filter
++--SKIPIF--
++<?php
++include "skipif.inc";
++Apache2Handler\Tester::skipIfModuleNotAvailable('include');
++?>
++--FILE--
++<?php
++
++require_once "tester.inc";
++
++$cfg = <<<EOT
++{{LOAD:include}}
++<Directory "{{DOCROOT}}">
++    Options +Includes
++</Directory>
++<Files "index.php">
++    SetOutputFilter INCLUDES
++</Files>
++php_admin_flag display_errors Off
++EOT;
++
++$code = [
++    'index.php' => <<<EOT
++    <?php
++    function declared() {}
++    function render() {
++        echo "before\n";
++        // The output is not buffered by the server so the script is included while it is written.
++        echo str_repeat('A', 9000) . '<!--#include virtual="/redeclare.php" -->' . str_repeat('B', 9000) . "\n";
++        include __DIR__ . '/included.php';
++        echo "after\n";
++    }
++    render();
++    EOT,
++    'redeclare.php' => <<<EOT
++    <?php
++    function declared() {}
++    echo "redeclare\n";
++    EOT,
++    'included.php' => <<<EOT
++    <?php
++    // The variable needs the symbol table of the including function.
++    \$included = "included\n";
++    echo \$included;
++    EOT,
++];
++
++$tester = new Apache2Handler\Tester($cfg, $code);
++$tester->start();
++$tester->expectLogStartNotices();
++$tester->request()->expectBody([
++    'before',
++    str_repeat('A', 9000) . str_repeat('B', 9000),
++    'included',
++    'after',
++]);
++$tester->request(uri: '/included.php')->expectBody('included');
++$tester->terminate();
++$tester->expectLogTerminatingNotices();
++$tester->close();
++
++?>
++Done
++--EXPECT--
++Done
++--CLEAN--
++<?php
++require_once "tester.inc";
++Apache2Handler\Tester::clean();
++?>
+diff --git a/sapi/apache2handler/tests/include-ssi-fatal-error.phpt b/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+new file mode 100644
+index 0000000..a1937de
+--- /dev/null
++++ b/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+@@ -0,0 +1,64 @@
++--TEST--
++Apache: Fatal error in the script included by SSI output filter
++--SKIPIF--
++<?php
++include "skipif.inc";
++Apache2Handler\Tester::skipIfModuleNotAvailable('include');
++?>
++--FILE--
++<?php
++
++require_once "tester.inc";
++
++$cfg = <<<EOT
++{{LOAD:include}}
++<Directory "{{DOCROOT}}">
++    Options +Includes
++</Directory>
++<Files "index.php">
++    SetOutputFilter INCLUDES
++</Files>
++php_admin_flag display_errors Off
++EOT;
++
++$code = [
++    'index.php' => <<<EOT
++    <?php
++    register_shutdown_function(function () {
++        echo "shutdown\n";
++    });
++    echo "before\n";
++    // The output is not buffered by the server so the script is included while it is written.
++    echo str_repeat('A', 9000) . '<!--#include virtual="/fatal.php" -->' . str_repeat('B', 9000) . "\n";
++    echo "after\n";
++    EOT,
++    'fatal.php' => <<<EOT
++    <?php
++    echo "fatal\n";
++    trigger_error('fatal', E_USER_ERROR);
++    EOT,
++];
++
++$tester = new Apache2Handler\Tester($cfg, $code);
++$tester->start();
++$tester->expectLogStartNotices();
++$tester->request()->expectBody([
++    'before',
++    str_repeat('A', 9000) . 'fatal',
++    str_repeat('B', 9000),
++    'shutdown',
++]);
++$tester->request(uri: '/fatal.php')->expectBody('fatal');
++$tester->terminate();
++$tester->expectLogTerminatingNotices();
++$tester->close();
++
++?>
++Done
++--EXPECT--
++Done
++--CLEAN--
++<?php
++require_once "tester.inc";
++Apache2Handler\Tester::clean();
++?>
+diff --git a/sapi/apache2handler/tests/virtual-fatal-error.phpt b/sapi/apache2handler/tests/virtual-fatal-error.phpt
+new file mode 100644
+index 0000000..d997ed1
+--- /dev/null
++++ b/sapi/apache2handler/tests/virtual-fatal-error.phpt
+@@ -0,0 +1,77 @@
++--TEST--
++Apache: virtual() fatal error in the included script
++--SKIPIF--
++<?php include "skipif.inc"; ?>
++--FILE--
++<?php
++
++require_once "tester.inc";
++
++$cfg = <<<EOT
++php_admin_flag display_errors Off
++EOT;
++
++$code = [
++    'index.php' => <<<EOT
++    <?php
++    function deep(\$depth, \$fatal) {
++        \$a = \$b = \$c = \$d = \$e = \$depth;
++        if (\$depth) {
++            return deep(\$depth - 1, \$fatal);
++        }
++        if (\$fatal) {
++            trigger_error('fatal', E_USER_ERROR);
++        }
++    }
++    register_shutdown_function(function () {
++        echo "shutdown\n";
++    });
++    echo "before\n";
++    virtual('/' . (\$_GET['include'] ?? 'fatal') . '.php');
++    deep(20000, false);
++    echo "after\n";
++    EOT,
++    'fatal.php' => <<<EOT
++    <?php
++    echo "fatal\n";
++    deep(20000, true);
++    EOT,
++    'nested.php' => <<<EOT
++    <?php
++    echo "nested\n";
++    virtual('/fatal.php');
++    deep(20000, false);
++    echo "nested after\n";
++    EOT,
++    'invalid.php' => <<<EOT
++    <?php
++    function deep() {}
++    echo "invalid\n";
++    EOT,
++    'success.php' => <<<EOT
++    <?php
++    echo "success\n";
++    EOT,
++];
++
++$tester = new Apache2Handler\Tester($cfg, $code);
++$tester->start();
++$tester->expectLogStartNotices();
++$tester->request()->expectBody(['before', 'fatal', 'shutdown']);
++$tester->request('include=nested')->expectBody(['before', 'nested', 'fatal', 'shutdown']);
++// The request continues if nothing of the included script was executed.
++$tester->request('include=invalid')->expectBody(['before', 'after', 'shutdown']);
++$tester->request('include=success')->expectBody(['before', 'success', 'after', 'shutdown']);
++$tester->terminate();
++$tester->expectLogTerminatingNotices();
++$tester->close();
++
++?>
++Done
++--EXPECT--
++Done
++--CLEAN--
++<?php
++require_once "tester.inc";
++Apache2Handler\Tester::clean();
++?>
+diff --git a/sapi/apache2handler/tests/virtual-fatal-variables.phpt b/sapi/apache2handler/tests/virtual-fatal-variables.phpt
+new file mode 100644
+index 0000000..eb20631
+--- /dev/null
++++ b/sapi/apache2handler/tests/virtual-fatal-variables.phpt
+@@ -0,0 +1,57 @@
++--TEST--
++Apache: virtual() fatal error must not resume with stale shared variables
++--SKIPIF--
++<?php include "skipif.inc"; ?>
++--FILE--
++<?php
++
++require_once "tester.inc";
++
++$cfg = <<<EOT
++php_admin_flag display_errors Off
++EOT;
++
++$code = [
++    'index.php' => <<<'PHP'
++    <?php
++    class Box { public $data; }
++    function render() {
++        $text = str_repeat('V', 24);
++        echo "before\n";
++        virtual('/fatal.php');
++        $replacement = new Box;
++        $replacement->data = 42;
++        $text[16] = chr(123);
++        echo "after:{$replacement->data}\n";
++    }
++    register_shutdown_function(function () {
++        echo "shutdown\n";
++    });
++    render();
++    PHP,
++    'fatal.php' => <<<'PHP'
++    <?php
++    $text = null;
++    trigger_error('fatal', E_USER_ERROR);
++    PHP,
++    'health.php' => '<?php echo "ok\n";',
++];
++
++$tester = new Apache2Handler\Tester($cfg, $code);
++$tester->start();
++$tester->expectLogStartNotices();
++$tester->request()->expectBody(['before', 'shutdown']);
++$tester->request(uri: '/health.php')->expectBody('ok');
++$tester->terminate();
++$tester->expectLogTerminatingNotices();
++$tester->close();
++
++?>
++Done
++--EXPECT--
++Done
++--CLEAN--
++<?php
++require_once "tester.inc";
++Apache2Handler\Tester::clean();
++?>

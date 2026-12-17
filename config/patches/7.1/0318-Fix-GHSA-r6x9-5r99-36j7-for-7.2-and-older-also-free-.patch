@@ -1,0 +1,26 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Thu, 10 Dec 2026 15:10:02 +0100
+Subject: Fix GHSA-r6x9-5r99-36j7 for 7.2 and older: also free the statement's
+ error list on the prepare EOF error path
+
+(cherry picked from commit 2fc3a1e1040fae0d2d4db916a2851973c98292b0)
+---
+ ext/mysqlnd/mysqlnd_ps.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/ext/mysqlnd/mysqlnd_ps.c b/ext/mysqlnd/mysqlnd_ps.c
+index 70e46ac..5d9d70c 100644
+--- a/ext/mysqlnd/mysqlnd_ps.c
++++ b/ext/mysqlnd/mysqlnd_ps.c
+@@ -355,6 +355,11 @@ mysqlnd_stmt_prepare_read_eof(MYSQLND_STMT * s)
+ 				/* The memset() below resets the statement, so release what it still owns first. */
+ 				conn->m->free_reference(conn);
+ 				mnd_pefree(stmt->execute_cmd_buffer.buffer, stmt->persistent);
++				if (stmt->error_info->error_list) {
++					zend_llist_clean(stmt->error_info->error_list);
++					mnd_pefree(stmt->error_info->error_list, s->persistent);
++					stmt->error_info->error_list = NULL;
++				}
+ 				/* XXX: This will crash, because we will null also the methods.
+ 					But seems it happens in extreme cases or doesn't. Should be fixed by exporting a function
+ 					(from mysqlnd_driver.c?) to do the reset.

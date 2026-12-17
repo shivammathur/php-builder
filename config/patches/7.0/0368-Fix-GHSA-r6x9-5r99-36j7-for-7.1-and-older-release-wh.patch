@@ -1,0 +1,24 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Thu, 10 Dec 2026 13:07:22 +0100
+Subject: Fix GHSA-r6x9-5r99-36j7 for 7.1 and older: release what the
+ statement owns on the prepare EOF error path
+
+(cherry picked from commit 3b0cd530c0a7336d73574527c20268457408dfb2)
+---
+ ext/mysqlnd/mysqlnd_ps.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/ext/mysqlnd/mysqlnd_ps.c b/ext/mysqlnd/mysqlnd_ps.c
+index 52a06d7..c142fdb 100644
+--- a/ext/mysqlnd/mysqlnd_ps.c
++++ b/ext/mysqlnd/mysqlnd_ps.c
+@@ -357,6 +357,9 @@ mysqlnd_stmt_prepare_read_eof(MYSQLND_STMT * s)
+ 			if (stmt->result) {
+ 				stmt->result->m.free_result_contents(stmt->result);
+ 				mnd_pefree(stmt->result, stmt->result->persistent);
++				/* The memset() below resets the statement, so release what it still owns first. */
++				stmt->conn->m->free_reference(stmt->conn);
++				mnd_pefree(stmt->execute_cmd_buffer.buffer, stmt->persistent);
+ 				memset(stmt, 0, sizeof(MYSQLND_STMT_DATA));
+ 				stmt->state = MYSQLND_STMT_INITTED;
+ 			}

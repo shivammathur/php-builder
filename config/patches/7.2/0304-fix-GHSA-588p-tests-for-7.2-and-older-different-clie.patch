@@ -1,0 +1,49 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:00:36 +0100
+Subject: fix GHSA-588p tests for 7.2 and older (different client packets)
+
+---
+ ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt      | 2 +-
+ .../tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt     | 2 +-
+ ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt     | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
+index 40c01f1..a29ea8e 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
+@@ -29,7 +29,7 @@ print "done!";
+ [*] Server started
+ [*] Connection established
+ [*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
+-[*] Received: 6900000185a21a00000000c0080000000000000000000000000000000000000000000000726f6f7400006d7973716c5f6e61746976655f70617373776f7264002c0c5f636c69656e745f6e616d65076d7973716c6e640c5f7365727665725f686f7374093132372e302e302e31
++[*] Received: %x
+ [*] Sending - Server OK: 0700000200000002000000
+ [*] Received: 050000000274657374
+ [*] Sending - OK [message at the packet end]: 4096 bytes
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt
+index e634509..4e041f5 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt
+@@ -29,7 +29,7 @@ print "done!";
+ [*] Server started
+ [*] Connection established
+ [*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
+-[*] Received: 6900000185a21a00000000c0080000000000000000000000000000000000000000000000726f6f7400006d7973716c5f6e61746976655f70617373776f7264002c0c5f636c69656e745f6e616d65076d7973716c6e640c5f7365727665725f686f7374093132372e302e302e31
++[*] Received: %x
+ [*] Sending - Server OK: 0700000200000002000000
+ [*] Received: 090000000353454c4543542031
+ [*] Sending - Malicious Tabular Response [field metadata past the packet]: 4096 bytes
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt
+index c0298a5..5182eb0 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt
+@@ -29,7 +29,7 @@ print "done!";
+ [*] Server started
+ [*] Connection established
+ [*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
+-[*] Received: 6900000185a21a00000000c0080000000000000000000000000000000000000000000000726f6f7400006d7973716c5f6e61746976655f70617373776f7264002c0c5f636c69656e745f6e616d65076d7973716c6e640c5f7365727665725f686f7374093132372e302e302e31
++[*] Received: %x
+ [*] Sending - Server OK: 0700000200000002000000
+ [*] Received: 090000000353454c4543542031
+ [*] Sending - Malicious Tabular Response [field length byte past the packet]: 4096 bytes

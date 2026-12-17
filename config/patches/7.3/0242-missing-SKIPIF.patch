@@ -1,0 +1,261 @@
+From: Remi Collet <remi@remirepo.net>
+Date: Fri, 4 Dec 2026 15:50:37 +0100
+Subject: missing SKIPIF
+
+(cherry picked from commit ea2ef42c971f0850e5387361772e170369782821)
+(cherry picked from commit c9410b00d4a8b210da9bffe2676aef7e34349057)
+---
+ ext/soap/tests/GHSA-85c2-q967-79q5.phpt               | 4 ++--
+ ext/soap/tests/GHSA-hmxp-6pc4-f3vv.phpt               | 4 ++--
+ ext/soap/tests/GHSA-m33r-qmcv-p97q.phpt               | 5 ++---
+ ext/soap/tests/GHSA-q23r-hr55-xmpg-wsdl.phpt          | 4 ++--
+ ext/soap/tests/GHSA-q23r-hr55-xmpg.phpt               | 4 ++--
+ ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-chain.phpt    | 4 ++--
+ ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-cycle.phpt    | 4 ++--
+ ext/soap/tests/GHSA-rgrp-mwpx-f6rm.phpt               | 4 ++--
+ ext/soap/tests/dtd_named_like_root_request.phpt       | 4 ++--
+ ext/soap/tests/dtd_named_like_root_request_input.phpt | 4 ++--
+ ext/soap/tests/dtd_named_like_root_schema.phpt        | 4 ++--
+ ext/soap/tests/dtd_named_like_root_wsdl.phpt          | 4 ++--
+ ext/soap/tests/dtd_named_like_root_wsdl_import.phpt   | 4 ++--
+ ext/soap/tests/gh25628.phpt                           | 4 ++--
+ ext/soap/tests/soap_qname_crash.phpt                  | 3 +--
+ ext/soap/tests/typemap014.phpt                        | 4 ++--
+ 16 files changed, 31 insertions(+), 33 deletions(-)
+
+diff --git a/ext/soap/tests/GHSA-85c2-q967-79q5.phpt b/ext/soap/tests/GHSA-85c2-q967-79q5.phpt
+index 8bcac26..4ce36a4 100644
+--- a/ext/soap/tests/GHSA-85c2-q967-79q5.phpt
++++ b/ext/soap/tests/GHSA-85c2-q967-79q5.phpt
+@@ -2,8 +2,8 @@
+ GHSA-85c2-q967-79q5: Stale SOAP_GLOBAL(ref_map) pointer with Apache Map
+ --CREDITS--
+ brettgervasoni
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ 
+diff --git a/ext/soap/tests/GHSA-hmxp-6pc4-f3vv.phpt b/ext/soap/tests/GHSA-hmxp-6pc4-f3vv.phpt
+index e46ab2e..ac995b9 100644
+--- a/ext/soap/tests/GHSA-hmxp-6pc4-f3vv.phpt
++++ b/ext/soap/tests/GHSA-hmxp-6pc4-f3vv.phpt
+@@ -2,8 +2,8 @@
+ GHSA-hmxp-6pc4-f3vv: Null pointer dereference on missing Apache map value
+ --CREDITS--
+ Ilia Alshanetsky (iliaal)
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ 
+diff --git a/ext/soap/tests/GHSA-m33r-qmcv-p97q.phpt b/ext/soap/tests/GHSA-m33r-qmcv-p97q.phpt
+index bcf441c..6ac56ac 100644
+--- a/ext/soap/tests/GHSA-m33r-qmcv-p97q.phpt
++++ b/ext/soap/tests/GHSA-m33r-qmcv-p97q.phpt
+@@ -2,9 +2,8 @@
+ GHSA-m33r-qmcv-p97q: Use-after-free after header parsing failure with SOAP_PERSISTENCE_SESSION
+ --CREDITS--
+ Ilia Alshanetsky (iliaal)
+---EXTENSIONS--
+-soap
+-session
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ 
+diff --git a/ext/soap/tests/GHSA-q23r-hr55-xmpg-wsdl.phpt b/ext/soap/tests/GHSA-q23r-hr55-xmpg-wsdl.phpt
+index d560504..6cc840b 100644
+--- a/ext/soap/tests/GHSA-q23r-hr55-xmpg-wsdl.phpt
++++ b/ext/soap/tests/GHSA-q23r-hr55-xmpg-wsdl.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-q23r-hr55-xmpg: Unbounded array walk on empty wsdl:arraySize
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/GHSA-q23r-hr55-xmpg.phpt b/ext/soap/tests/GHSA-q23r-hr55-xmpg.phpt
+index 9ff7a62..5f63760 100644
+--- a/ext/soap/tests/GHSA-q23r-hr55-xmpg.phpt
++++ b/ext/soap/tests/GHSA-q23r-hr55-xmpg.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-q23r-hr55-xmpg: Out-of-bounds read on empty SOAP-ENC:arraySize
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ 
+diff --git a/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-chain.phpt b/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-chain.phpt
+index e07f78d..1870869 100644
+--- a/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-chain.phpt
++++ b/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-chain.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-rgrp-mwpx-f6rm: Stack overflow on a chain of href references
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ 
+diff --git a/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-cycle.phpt b/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-cycle.phpt
+index 5058ba1..8ea73a5 100644
+--- a/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-cycle.phpt
++++ b/ext/soap/tests/GHSA-rgrp-mwpx-f6rm-href-cycle.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-rgrp-mwpx-f6rm: Stack overflow on an array element referencing its own array
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ 
+diff --git a/ext/soap/tests/GHSA-rgrp-mwpx-f6rm.phpt b/ext/soap/tests/GHSA-rgrp-mwpx-f6rm.phpt
+index f321396..d6c7df8 100644
+--- a/ext/soap/tests/GHSA-rgrp-mwpx-f6rm.phpt
++++ b/ext/soap/tests/GHSA-rgrp-mwpx-f6rm.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-rgrp-mwpx-f6rm: Stack overflow on deeply nested XML
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/dtd_named_like_root_request.phpt b/ext/soap/tests/dtd_named_like_root_request.phpt
+index 9078c02..4de437e 100644
+--- a/ext/soap/tests/dtd_named_like_root_request.phpt
++++ b/ext/soap/tests/dtd_named_like_root_request.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP: DOCTYPE named like the envelope is not taken for it when rejecting a request
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ function test($x) {
+diff --git a/ext/soap/tests/dtd_named_like_root_request_input.phpt b/ext/soap/tests/dtd_named_like_root_request_input.phpt
+index 579f5cf..8235d57 100644
+--- a/ext/soap/tests/dtd_named_like_root_request_input.phpt
++++ b/ext/soap/tests/dtd_named_like_root_request_input.phpt
+@@ -1,5 +1,7 @@
+ --TEST--
+ SOAP: DOCTYPE named like the envelope is not taken for it when rejecting a posted request
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --POST--
+ <?xml version="1.0" encoding="UTF-8"?>
+ <!DOCTYPE Envelope [<!NOTATION n SYSTEM "x">]>
+@@ -8,8 +10,6 @@ SOAP: DOCTYPE named like the envelope is not taken for it when rejecting a poste
+     <ns1:test><param0>x</param0></ns1:test>
+   </SOAP-ENV:Body>
+ </SOAP-ENV:Envelope>
+---EXTENSIONS--
+-soap
+ --FILE--
+ <?php
+ function test($x) {
+diff --git a/ext/soap/tests/dtd_named_like_root_schema.phpt b/ext/soap/tests/dtd_named_like_root_schema.phpt
+index 930f3aa..152ea72 100644
+--- a/ext/soap/tests/dtd_named_like_root_schema.phpt
++++ b/ext/soap/tests/dtd_named_like_root_schema.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP: DOCTYPE named like the schema root element is not taken for it
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/dtd_named_like_root_wsdl.phpt b/ext/soap/tests/dtd_named_like_root_wsdl.phpt
+index 61a57a6..dd2fc96 100644
+--- a/ext/soap/tests/dtd_named_like_root_wsdl.phpt
++++ b/ext/soap/tests/dtd_named_like_root_wsdl.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP: DOCTYPE named like the WSDL root element is not taken for it
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt b/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt
+index 898efae..62a77dc 100644
+--- a/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt
++++ b/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP: DOCTYPE named like the schema root element is not taken for it in a WSDL import
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/gh25628.phpt b/ext/soap/tests/gh25628.phpt
+index a08da39..87568fa 100644
+--- a/ext/soap/tests/gh25628.phpt
++++ b/ext/soap/tests/gh25628.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GH-25628 (SOAP fails to import a schema with a DOCTYPE named schema, such as XMLDSIG)
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/soap_qname_crash.phpt b/ext/soap/tests/soap_qname_crash.phpt
+index 7a1bf02..3992742 100644
+--- a/ext/soap/tests/soap_qname_crash.phpt
++++ b/ext/soap/tests/soap_qname_crash.phpt
+@@ -1,9 +1,8 @@
+ --TEST--
+ Test SoapClient with excessively large QName prefix in SoapVar
+---EXTENSIONS--
+-soap
+ --SKIPIF--
+ <?php
++require_once('skipif.inc');
+ if (PHP_INT_SIZE != 8) die("skip: 64-bit only");
+ ?>
+ --INI--
+diff --git a/ext/soap/tests/typemap014.phpt b/ext/soap/tests/typemap014.phpt
+index 3c6de82..206c500 100644
+--- a/ext/soap/tests/typemap014.phpt
++++ b/ext/soap/tests/typemap014.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP typemap 14: to_xml() output with a DOCTYPE or processing instruction before the root
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ $request = <<<XML

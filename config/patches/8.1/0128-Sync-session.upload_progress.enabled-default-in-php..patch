@@ -1,0 +1,54 @@
+From: Kamil Tekiela <tekiela246@gmail.com>
+Date: Thu, 26 Nov 2026 15:48:24 +0000
+Subject: Sync `session.upload_progress.enabled` default in
+ `php.ini-{development,production}` (#25743)
+
+Co-authored-by: Jorg Adam Sowa <jorg.sowa@gmail.com>
+(cherry picked from commit f3e0496e5afa6887cad28a65fc5ba66f2742dcbd)
+---
+ php.ini-development | 9 +++++----
+ php.ini-production  | 9 +++++----
+ 2 files changed, 10 insertions(+), 8 deletions(-)
+
+diff --git a/php.ini-development b/php.ini-development
+index 50fe317..a7a8bba 100644
+--- a/php.ini-development
++++ b/php.ini-development
+@@ -1537,11 +1537,12 @@ session.trans_sid_tags = "a=href,area=href,frame=src,form="
+ session.sid_bits_per_character = 5
+ 
+ ; Enable upload progress tracking in $_SESSION
+-; Default Value: On
+-; Development Value: On
+-; Production Value: On
++; When On, session INI settings cannot be changed at runtime.
++; Default Value: Off
++; Development Value: Off
++; Production Value: Off
+ ; https://php.net/session.upload-progress.enabled
+-;session.upload_progress.enabled = On
++;session.upload_progress.enabled = Off
+ 
+ ; Cleanup the progress information as soon as all POST data has been read
+ ; (i.e. upload completed).
+diff --git a/php.ini-production b/php.ini-production
+index 8866490..eea67f2 100644
+--- a/php.ini-production
++++ b/php.ini-production
+@@ -1533,11 +1533,12 @@ session.trans_sid_tags = "a=href,area=href,frame=src,form="
+ session.sid_bits_per_character = 5
+ 
+ ; Enable upload progress tracking in $_SESSION
+-; Default Value: On
+-; Development Value: On
+-; Production Value: On
++; When On, session INI settings cannot be changed at runtime.
++; Default Value: Off
++; Development Value: Off
++; Production Value: Off
+ ; https://php.net/session.upload-progress.enabled
+-;session.upload_progress.enabled = On
++;session.upload_progress.enabled = Off
+ 
+ ; Cleanup the progress information as soon as all POST data has been read
+ ; (i.e. upload completed).

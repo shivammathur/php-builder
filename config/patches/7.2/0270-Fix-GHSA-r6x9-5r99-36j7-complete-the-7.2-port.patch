@@ -1,0 +1,46 @@
+From: Jamal Tantaoui <jamal@tantaoui.com>
+Date: Thu, 19 Nov 2026 20:10:17 +0100
+Subject: Fix GHSA-r6x9-5r99-36j7: complete the 7.2 port
+
+Two parts of the official fix 114dbb74368e6a6cd6e48ddb4a76dbe8728b84e2 were
+left out of the 7.2 port:
+- php_mysqlnd_greet_read() checks that the scramble bytes past the first 20
+  are in the greeting packet before copying them; a server announcing a
+  longer scramble could make the client copy up to 235 bytes past the
+  packet, from its 2048-byte buffer;
+- the error path of mysqlnd_stmt_prepare_read_eof() releases the connection
+  reference and the execute command buffer of the statement before the
+  memset() that resets it.
+---
+ ext/mysqlnd/mysqlnd_ps.c           | 3 +++
+ ext/mysqlnd/mysqlnd_wireprotocol.c | 3 +++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/ext/mysqlnd/mysqlnd_ps.c b/ext/mysqlnd/mysqlnd_ps.c
+index cacaa80..0a51a5b 100644
+--- a/ext/mysqlnd/mysqlnd_ps.c
++++ b/ext/mysqlnd/mysqlnd_ps.c
+@@ -348,6 +348,9 @@ mysqlnd_stmt_prepare_read_eof(MYSQLND_STMT * s)
+ 			if (stmt->result) {
+ 				stmt->result->m.free_result_contents(stmt->result);
+ 				mnd_pefree(stmt->result, stmt->result->persistent);
++				/* The memset() below resets the statement, so release what it still owns first. */
++				conn->m->free_reference(conn);
++				mnd_pefree(stmt->execute_cmd_buffer.buffer, stmt->persistent);
+ 				/* XXX: This will crash, because we will null also the methods.
+ 					But seems it happens in extreme cases or doesn't. Should be fixed by exporting a function
+ 					(from mysqlnd_driver.c?) to do the reset.
+diff --git a/ext/mysqlnd/mysqlnd_wireprotocol.c b/ext/mysqlnd/mysqlnd_wireprotocol.c
+index 722f002..f9b3ab5 100644
+--- a/ext/mysqlnd/mysqlnd_wireprotocol.c
++++ b/ext/mysqlnd/mysqlnd_wireprotocol.c
+@@ -460,6 +460,9 @@ php_mysqlnd_greet_read(void * _packet)
+ 		/* And a length of the server scramble in one byte */
+ 		packet->authentication_plugin_data.l = uint1korr(pad_start + 2);
+ 		if (packet->authentication_plugin_data.l > SCRAMBLE_LENGTH) {
++			/* the rest of the scramble has to be in the packet */
++			BAIL_IF_NOT_ENOUGH_DATA_EX(packet->authentication_plugin_data.l - SCRAMBLE_LENGTH);
++
+ 			/* more data*/
+ 			char * new_auth_plugin_data = emalloc(packet->authentication_plugin_data.l);
+ 			if (!new_auth_plugin_data) {

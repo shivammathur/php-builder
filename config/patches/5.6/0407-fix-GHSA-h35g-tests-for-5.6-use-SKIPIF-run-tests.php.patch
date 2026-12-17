@@ -1,0 +1,204 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Tue, 24 Nov 2026 00:15:49 +0100
+Subject: fix GHSA-h35g tests for 5.6 (use SKIPIF,
+ run-tests.php looks up EXTENSIONS modules in the compiled-in extension_dir)
+
+(cherry picked from commit 3871f72247b82a71528da93ee8d512c947c3a4ec)
+---
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-auth-message.phpt       | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt                | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-filename.phpt           | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-query-len-overflow.phpt | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-bit.phpt       | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-date.phpt      | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-datetime.phpt  | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-double.phpt    | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-float.phpt     | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-int.phpt       | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-no-space.phpt  | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-string.phpt    | 4 ++--
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-time.phpt      | 4 ++--
+ 13 files changed, 26 insertions(+), 26 deletions(-)
+
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-auth-message.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-auth-message.phpt
+index a758bf3..4267988 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-auth-message.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-auth-message.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - auth message buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
+index 323df5e..a6047b8 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - tabular default)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-filename.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-filename.phpt
+index febcfc7..6aa17cf 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-filename.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-filename.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - upsert filename buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-query-len-overflow.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-query-len-overflow.phpt
+index 45a5883..7284e65 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-query-len-overflow.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-query-len-overflow.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row no space for the field)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-bit.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-bit.phpt
+index 33da3a5..4e35d10 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-bit.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-bit.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row bit buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-date.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-date.phpt
+index 6e55acc..3979fa3 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-date.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-date.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row date buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-datetime.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-datetime.phpt
+index f0af219..1028b75 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-datetime.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-datetime.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row datetime buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-double.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-double.phpt
+index da19228..063d6c0 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-double.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-double.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row double buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-float.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-float.phpt
+index 6ce719e..4734e7d 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-float.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-float.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row int buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-int.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-int.phpt
+index c4b0038..a752abc 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-int.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-int.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row int buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-no-space.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-no-space.phpt
+index ff7a87f..cb16b9c 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-no-space.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-no-space.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row no space for the field)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-string.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-string.phpt
+index 7630e58..3b8ade9 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-string.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-string.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row string buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-time.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-time.phpt
+index 7f46fbe..7021f3a 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-time.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-stmt-row-time.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GHSA-h35g-vwh6-m678 (mysqlnd leaks partial content of the heap - stmt row time buffer over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';

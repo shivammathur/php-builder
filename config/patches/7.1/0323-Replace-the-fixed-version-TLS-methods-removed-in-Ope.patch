@@ -1,0 +1,89 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 13 Dec 2026 08:28:11 +0100
+Subject: Replace the fixed-version TLS methods removed in OpenSSL 4.0
+
+Use TLS_client_method()/TLS_server_method() and pin the requested version
+with SSL_CTX_set_min/max_proto_version().
+
+(cherry picked from commit d453d44106eb6d63ae8ea35123948691494c8880)
+---
+ ext/openssl/xp_ssl.c | 37 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 33 insertions(+), 4 deletions(-)
+
+diff --git a/ext/openssl/xp_ssl.c b/ext/openssl/xp_ssl.c
+index 0186fbe..f4bf00b 100644
+--- a/ext/openssl/xp_ssl.c
++++ b/ext/openssl/xp_ssl.c
+@@ -955,6 +955,22 @@ static int set_local_cert(SSL_CTX *ctx, php_stream *stream) /* {{{ */
+ }
+ /* }}} */
+ 
++static int php_openssl_get_proto_version(zend_long method_value) /* {{{ */
++{
++	switch (method_value) {
++		case STREAM_CRYPTO_METHOD_SSLv3:
++			return SSL3_VERSION;
++		case STREAM_CRYPTO_METHOD_TLSv1_0:
++			return TLS1_VERSION;
++		case STREAM_CRYPTO_METHOD_TLSv1_1:
++			return TLS1_1_VERSION;
++		case STREAM_CRYPTO_METHOD_TLSv1_2:
++		default:
++			return TLS1_2_VERSION;
++	}
++}
++/* }}} */
++
+ static const SSL_METHOD *php_select_crypto_method(zend_long method_value, int is_client) /* {{{ */
+ {
+ 	if (method_value == STREAM_CRYPTO_METHOD_SSLv2) {
+@@ -963,17 +979,17 @@ static const SSL_METHOD *php_select_crypto_method(zend_long method_value, int is
+ 		return NULL;
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_SSLv3) {
+ #ifdef HAVE_SSL3
+-		return is_client ? SSLv3_client_method() : SSLv3_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ #else
+ 		php_error_docref(NULL, E_WARNING,
+ 				"SSLv3 unavailable in the OpenSSL library against which PHP is linked");
+ 		return NULL;
+ #endif
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_TLSv1_0) {
+-		return is_client ? TLSv1_client_method() : TLSv1_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_TLSv1_1) {
+ #ifdef HAVE_TLS11
+-		return is_client ? TLSv1_1_client_method() : TLSv1_1_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ #else
+ 		php_error_docref(NULL, E_WARNING,
+ 				"TLSv1.1 unavailable in the OpenSSL library against which PHP is linked");
+@@ -981,7 +997,7 @@ static const SSL_METHOD *php_select_crypto_method(zend_long method_value, int is
+ #endif
+ 	} else if (method_value == STREAM_CRYPTO_METHOD_TLSv1_2) {
+ #ifdef HAVE_TLS12
+-		return is_client ? TLSv1_2_client_method() : TLSv1_2_server_method();
++		return is_client ? TLS_client_method() : TLS_server_method();
+ #else
+ 		php_error_docref(NULL, E_WARNING,
+ 				"TLSv1.2 unavailable in the OpenSSL library against which PHP is linked");
+@@ -1546,6 +1562,19 @@ int php_openssl_setup_crypto(php_stream *stream,
+ 		return FAILURE;
+ 	}
+ 
++	/* OpenSSL 4.0 has no fixed-version methods: pin the version instead */
++	if ((method_flags & (method_flags-1)) == 0) {
++		int version = php_openssl_get_proto_version(method_flags);
++
++		if (!SSL_CTX_set_min_proto_version(sslsock->ctx, version) ||
++				!SSL_CTX_set_max_proto_version(sslsock->ctx, version)) {
++			php_error_docref(NULL, E_WARNING, "Failed to set the protocol version");
++			SSL_CTX_free(sslsock->ctx);
++			sslsock->ctx = NULL;
++			return FAILURE;
++		}
++	}
++
+ 	if (GET_VER_OPT("no_ticket") && zend_is_true(val)) {
+ 		ssl_ctx_options |= SSL_OP_NO_TICKET;
+ 	}

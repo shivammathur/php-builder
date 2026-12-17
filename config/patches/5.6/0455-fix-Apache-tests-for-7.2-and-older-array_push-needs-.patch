@@ -1,0 +1,24 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 20:58:20 +0100
+Subject: fix Apache tests for 7.2 and older (array_push() needs a value)
+
+(cherry picked from commit 170e61aece65f39202b397f812432cc33941808f)
+(cherry picked from commit 228cdeaca5f91e1e957d75244dfb30cdca4e1bc0)
+(cherry picked from commit 4a36e77c00b331f22af95072d8fe645e49730fce)
+---
+ sapi/apache2handler/tests/tester.inc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index f1da067..b664583 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -966,7 +966,7 @@ class Tester
+         do {
+             // Check the status first so the last lines of the stopped server are read.
+             $running = proc_get_status($this->masterProcess)['running'];
+-            array_push($this->logLines, ...$this->getLogLines());
++            $this->logLines = array_merge($this->logLines, $this->getLogLines());
+             while ($this->logLines) {
+                 $line = array_shift($this->logLines);
+                 $this->trace('LOG LINE: ' . $line);

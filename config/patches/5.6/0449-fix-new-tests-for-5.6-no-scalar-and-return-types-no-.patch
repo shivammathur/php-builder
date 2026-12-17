@@ -1,0 +1,716 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:24:29 +0100
+Subject: fix new tests for 5.6 (no scalar and return types, no ??,
+ no Throwable, no random_bytes(), no \u{} escapes)
+
+---
+ ext/mysqli/tests/fake_server.inc                   |  2 +-
+ ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt         |  2 +-
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt  |  2 +-
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt            |  6 +-
+ ext/soap/tests/schema-selfref-attrgroup.phpt       |  2 +-
+ ext/soap/tests/schema-selfref-group.phpt           |  2 +-
+ .../ghsa-wxf2-5vpc-9r32-bash.phpt                  |  2 +-
+ .../general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt |  2 +-
+ .../ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt       | 10 +--
+ .../ghsa-wxf2-5vpc-9r32-reverse.phpt               |  2 +-
+ .../general_functions/ghsa-wxf2-5vpc-9r32.inc      |  2 +-
+ sapi/apache2handler/tests/response.inc             | 28 +++----
+ sapi/apache2handler/tests/tester.inc               | 96 +++++++++++-----------
+ sapi/apache2handler/tests/virtual-fatal-error.phpt |  2 +-
+ .../GHSA-626f-5vcj-8h2p_hard_memory_limit.inc      |  2 +-
+ tests/basic/oom_rfc1867.inc                        |  8 +-
+ 16 files changed, 85 insertions(+), 85 deletions(-)
+
+diff --git a/ext/mysqli/tests/fake_server.inc b/ext/mysqli/tests/fake_server.inc
+index f5bfe9a..15dbdb0 100644
+--- a/ext/mysqli/tests/fake_server.inc
++++ b/ext/mysqli/tests/fake_server.inc
+@@ -1356,7 +1356,7 @@ function my_mysqli_test_stmt_response_field_len_premature(my_mysqli_fake_server_
+ }
+ 
+ /* A packet with a header for the payload. Used for packets that are too big to log. */
+-function my_mysqli_raw_packet(string $payload, int $packet_number): string
++function my_mysqli_raw_packet($payload, $packet_number)
+ {
+     return substr(pack('V', strlen($payload)), 0, 3) . chr($packet_number) . $payload;
+ }
+diff --git a/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt b/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
+index 7faefa1..080da77 100644
+--- a/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
++++ b/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
+@@ -16,7 +16,7 @@ mkdir($savePath . '/sess_x', 0777, true);
+ touch($savePath . '/sess_existing');
+ session_save_path($savePath);
+ 
+-function probe(string $id) {
++function probe($id) {
+     session_id($id);
+     var_dump(session_start(), session_id() === $id);
+     session_destroy();
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+index 064d90c..c7b351a 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+@@ -8,7 +8,7 @@ if (!extension_loaded('soap')) die('skip soap extension not available');
+ soap.wsdl_cache_enabled=0
+ --FILE--
+ <?php
+-function server(int $n)
++function server($n)
+ {
+     $groups = '';
+     for ($i = 1; $i <= $n; $i++) {
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+index ab3fdf1..071ba9b 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+@@ -8,7 +8,7 @@ if (!extension_loaded('soap')) die('skip soap extension not available');
+ soap.wsdl_cache_enabled=0
+ --FILE--
+ <?php
+-function chain(int $n, int $sequences = 1, bool $reverse = false): string
++function chain($n, $sequences = 1, $reverse = false)
+ {
+     $groups = [];
+     for ($i = 1; $i <= $n; $i++) {
+@@ -19,7 +19,7 @@ function chain(int $n, int $sequences = 1, bool $reverse = false): string
+     return implode('', $reverse ? array_reverse($groups) : $groups);
+ }
+ 
+-function siblings(int $n): string
++function siblings($n)
+ {
+     $groups = '';
+     for ($i = 1; $i <= $n; $i++) {
+@@ -64,7 +64,7 @@ WSDL
+     try {
+         $client = new SoapClient($file);
+         var_dump($client->__getTypes());
+-    } catch (Throwable $e) {
++    } catch (Exception $e) {
+         echo get_class($e), ": ", $e->getMessage(), "\n";
+     }
+ }
+diff --git a/ext/soap/tests/schema-selfref-attrgroup.phpt b/ext/soap/tests/schema-selfref-attrgroup.phpt
+index 4bf714a..5f3e4ca 100644
+--- a/ext/soap/tests/schema-selfref-attrgroup.phpt
++++ b/ext/soap/tests/schema-selfref-attrgroup.phpt
+@@ -32,7 +32,7 @@ file_put_contents($file, $wsdl);
+ try {
+ 	$c = new SoapClient($file, ['exceptions' => true, 'cache_wsdl' => WSDL_CACHE_NONE]);
+ 	echo "parsed ok\n";
+-} catch (Throwable $e) {
++} catch (Exception $e) {
+ 	echo get_class($e), ": ", substr($e->getMessage(), 0, 120), "\n";
+ }
+ echo "done\n";
+diff --git a/ext/soap/tests/schema-selfref-group.phpt b/ext/soap/tests/schema-selfref-group.phpt
+index 620c9b6..5736006 100644
+--- a/ext/soap/tests/schema-selfref-group.phpt
++++ b/ext/soap/tests/schema-selfref-group.phpt
+@@ -34,7 +34,7 @@ file_put_contents($file, $wsdl);
+ try {
+ 	$c = new SoapClient($file, ['exceptions' => true, 'cache_wsdl' => WSDL_CACHE_NONE]);
+ 	echo "parsed ok\n";
+-} catch (Throwable $e) {
++} catch (Exception $e) {
+ 	echo get_class($e), ": ", substr($e->getMessage(), 0, 120), "\n";
+ }
+ echo "done\n";
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
+index be669d9..155fa82 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
+@@ -14,7 +14,7 @@ require __DIR__ . '/ghsa-wxf2-5vpc-9r32.inc';
+ 
+ $locale = setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk');
+ /* bash decodes the command in the locale set by LC_ALL */
+-ghsa_wxf2_run(function (string $cmd) use ($locale): string {
++ghsa_wxf2_run(function ($cmd) use ($locale) {
+     $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     $out = stream_get_contents($pipes[1]);
+     fclose($pipes[1]);
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+index cc92c89..b0242b3 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+@@ -10,7 +10,7 @@ if (escapeshellcmd("\x81\x7f") !== "\x81\x7f") die('skip libc validates GBK trai
+ ?>
+ --FILE--
+ <?php
+-function run(string $locale, string $cmd)
++function run($locale, $cmd)
+ {
+     $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     echo bin2hex(stream_get_contents($pipes[1])), "\n";
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
+index ecfb28a..ba7ef67 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
+@@ -13,7 +13,7 @@ $locale = setlocale(LC_CTYPE, 'zh_CN.GB18030', 'zh_CN.gb18030');
+ setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8');
+ 
+ /* bash decodes the command in the locale set by LC_ALL */
+-function run(string $cmd, string $locale): string
++function run($cmd, $locale)
+ {
+     $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     $out = stream_get_contents($pipes[1]);
+@@ -23,19 +23,19 @@ function run(string $cmd, string $locale): string
+ }
+ 
+ /* The backslash would be the third byte of a four byte character */
+-$escaped = escapeshellcmd("a\u{4E01}0&printf INJECTED");
++$escaped = escapeshellcmd("a\xE4\xB8\x810&printf INJECTED");
+ echo $escaped, "\n", run("printf '[%s]' " . $escaped, $locale), "\n";
+ 
+ /* The closing quote would be the third byte of a four byte character */
+-$escaped = escapeshellarg("a\u{672C}1") . ' ' . escapeshellarg(';printf INJECTED;');
++$escaped = escapeshellarg("a\xE6\x9C\xAC1") . ' ' . escapeshellarg(';printf INJECTED;');
+ echo $escaped, "\n", run("printf '[%s]' " . $escaped, $locale), "\n";
+ 
+ /* The space would be the third byte of a four byte character */
+-$escaped = escapeshellcmd("\u{529F}9 *");
++$escaped = escapeshellcmd("\xE5\x8A\x9F9 *");
+ echo $escaped, "\n", run("printf '[%s]' " . $escaped, $locale), "\n";
+ 
+ /* The opening quote would be the third byte of a four byte character */
+-$escaped = escapeshellcmd("\u{672C}0'x' y");
++$escaped = escapeshellcmd("\xE6\x9C\xAC0'x' y");
+ echo $escaped, "\n", run("printf '[%s]' " . $escaped, $locale), "\n";
+ ?>
+ --EXPECT--
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
+index 14aaab3..51a7c1a 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
+@@ -12,7 +12,7 @@ if (escapeshellcmd("\x81\x7f") === "\x81\x7f") die('skip libc does not validate
+ --FILE--
+ <?php
+ setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8');
+-$escaped = escapeshellcmd("a\u{4E01}|true");
++$escaped = escapeshellcmd("a\xE4\xB8\x81|true");
+ echo bin2hex($escaped), "\n";
+ 
+ $locale = setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk');
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
+index dd98d04..9ad3cea 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
+@@ -1,6 +1,6 @@
+ <?php
+ /* Inputs that hide shell syntax in valid GBK characters */
+-function ghsa_wxf2_inputs(): array
++function ghsa_wxf2_inputs()
+ {
+     return [
+         "a\x81|printf INJECTED",
+diff --git a/sapi/apache2handler/tests/response.inc b/sapi/apache2handler/tests/response.inc
+index 4f5ccbc..ae9c997 100644
+--- a/sapi/apache2handler/tests/response.inc
++++ b/sapi/apache2handler/tests/response.inc
+@@ -55,7 +55,7 @@ class Response
+      * @param bool        $expectInvalid
+      * @param bool        $noBody Whether the response has no body.
+      */
+-    public function __construct(Tester $tester, string $data = null, bool $expectInvalid = false, bool $noBody = false)
++    public function __construct(Tester $tester, $data = null, $expectInvalid = false, $noBody = false)
+     {
+         $this->tester        = $tester;
+         $this->rawData       = $data;
+@@ -71,7 +71,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectStatus(int $status): Response
++    public function expectStatus($status)
+     {
+         if ($this->checkIfValid() && $status !== $this->status) {
+             $this->error("Status is expected to be $status but the actual value is $this->status");
+@@ -85,7 +85,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectBody($body): Response
++    public function expectBody($body)
+     {
+         if ($multiLine = is_array($body)) {
+             $body = implode("\n", $body);
+@@ -114,7 +114,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectBodyPattern(string $pattern): Response
++    public function expectBodyPattern($pattern)
+     {
+         if ($this->checkIfValid() && ! preg_match($pattern, $this->body)) {
+             $this->error("The expected body pattern $pattern does not match actual body '$this->body'");
+@@ -128,7 +128,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectEmptyBody(): Response
++    public function expectEmptyBody()
+     {
+         return $this->expectBody('');
+     }
+@@ -141,7 +141,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectHeader(string $name, string $value): Response
++    public function expectHeader($name, $value)
+     {
+         if ($this->checkIfValid()) {
+             $header = $this->getHeader($name);
+@@ -162,7 +162,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectNoHeader(string $name): Response
++    public function expectNoHeader($name)
+     {
+         if ($this->checkIfValid() && $this->getHeader($name) !== null) {
+             $this->error("The header $name is present with value '{$this->getHeader($name)}'");
+@@ -188,9 +188,9 @@ class Response
+      *
+      * @return string|null
+      */
+-    public function getHeader(string $name)
++    public function getHeader($name)
+     {
+-        return $this->headers[strtolower($name)] ?? null;
++        return (isset($this->headers[strtolower($name)]) ? $this->headers[strtolower($name)] : null);
+     }
+ 
+     /**
+@@ -224,7 +224,7 @@ class Response
+      *
+      * @return string
+      */
+-    public function getRemainingData(): string
++    public function getRemainingData()
+     {
+         return $this->remainingData;
+     }
+@@ -247,7 +247,7 @@ class Response
+      *
+      * @return bool
+      */
+-    private function error(string $message): bool
++    private function error($message)
+     {
+         return $this->tester->error($message);
+     }
+@@ -257,7 +257,7 @@ class Response
+      *
+      * @return bool
+      */
+-    private function checkIfValid(): bool
++    private function checkIfValid()
+     {
+         if ($this->valid) {
+             return true;
+@@ -276,7 +276,7 @@ class Response
+      *
+      * @param bool $noBody
+      */
+-    private function processData(bool $noBody)
++    private function processData($noBody)
+     {
+         if (is_null($this->rawData) || strpos($this->rawData, self::HEADER_SEPARATOR) === false) {
+             return;
+@@ -301,7 +301,7 @@ class Response
+         $this->valid = true;
+         if ($noBody || $this->status < 200 || $this->status === 204 || $this->status === 304) {
+             $this->remainingData = $data;
+-        } elseif (stripos($this->getHeader('Transfer-Encoding') ?? '', 'chunked') !== false) {
++        } elseif (stripos((($__v = $this->getHeader('Transfer-Encoding')) !== null ? $__v : ''), 'chunked') !== false) {
+             while (preg_match('/^([0-9a-fA-F]+)[^\r]*\r\n/', $data, $matches)) {
+                 $chunkLength = hexdec($matches[1]);
+                 $chunkData   = substr($data, strlen($matches[0]), $chunkLength);
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index 569919e..ad78fbb 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -143,7 +143,7 @@ class Tester
+      *
+      * @param string $dirPath
+      */
+-    static private function removeDir(string $dirPath)
++    static private function removeDir($dirPath)
+     {
+         foreach (scandir($dirPath) as $name) {
+             if ($name === '.' || $name === '..') {
+@@ -164,7 +164,7 @@ class Tester
+      *
+      * @return string
+      */
+-    static private function getCallerFileName(int $backTraceIndex = 1): string
++    static private function getCallerFileName($backTraceIndex = 1)
+     {
+         $backtrace = debug_backtrace();
+         if (isset($backtrace[$backTraceIndex]['file'])) {
+@@ -181,7 +181,7 @@ class Tester
+      *
+      * @return string
+      */
+-    static private function getBuildDir(): string
++    static private function getBuildDir()
+     {
+         $phpPath = getenv('TEST_PHP_EXECUTABLE');
+         if ($phpPath && is_file(dirname($phpPath, 3) . '/Makefile')) {
+@@ -220,7 +220,7 @@ class Tester
+      *
+      * @return string|null
+      */
+-    static private function queryApxs(string $name)
++    static private function queryApxs($name)
+     {
+         static $apxs = null;
+ 
+@@ -298,7 +298,7 @@ class Tester
+      *
+      * @return array
+      */
+-    static private function getStaticModules(): array
++    static private function getStaticModules()
+     {
+         static $modules = null;
+ 
+@@ -322,7 +322,7 @@ class Tester
+      *
+      * @return string|null
+      */
+-    static private function getSharedModule(string $name)
++    static private function getSharedModule($name)
+     {
+         $path = self::findModuleDir() . '/mod_' . $name . '.so';
+ 
+@@ -336,7 +336,7 @@ class Tester
+      *
+      * @return bool
+      */
+-    static private function hasModule(string $name): bool
++    static private function hasModule($name)
+     {
+         return in_array($name, self::getStaticModules()) || self::getSharedModule($name) !== null;
+     }
+@@ -434,7 +434,7 @@ class Tester
+      *
+      * @param string ...$names
+      */
+-    static public function skipIfModuleNotAvailable(string ...$names)
++    static public function skipIfModuleNotAvailable(...$names)
+     {
+         foreach ($names as $name) {
+             if ( ! self::hasModule($name)) {
+@@ -452,10 +452,10 @@ class Tester
+      * @param bool|null    $debug
+      */
+     public function __construct(
+-        string $configTemplate = '',
++        $configTemplate = '',
+         $code = '',
+-        string $fileName = null,
+-        bool $debug = null
++        $fileName = null,
++        $debug = null
+     ) {
+         $this->configTemplate = $configTemplate;
+         $this->code           = $code;
+@@ -502,7 +502,7 @@ class Tester
+         if (self::getPreload()) {
+             $envVars['LD_PRELOAD'] = self::getPreload();
+             // The server does not free everything on exit
+-            $envVars['ASAN_OPTIONS'] = ltrim(($envVars['ASAN_OPTIONS'] ?? '') . ':detect_leaks=0', ':');
++            $envVars['ASAN_OPTIONS'] = ltrim(((isset($envVars['ASAN_OPTIONS']) ? $envVars['ASAN_OPTIONS'] : '')) . ':detect_leaks=0', ':');
+         }
+ 
+         $this->masterProcess = proc_open('exec ' . implode(' ', array_map('escapeshellarg', $cmd)), $desc, $pipes, null, $envVars);
+@@ -534,25 +534,25 @@ class Tester
+      * @return Response
+      */
+     public function request(
+-        string $query = '',
++        $query = '',
+         array $headers = [],
+-        string $uri = null,
+-        string $method = null,
+-        string $body = null,
+-        int $readTimeout = 30
+-    ): Response {
++        $uri = null,
++        $method = null,
++        $body = null,
++        $readTimeout = 30
++    ) {
+         if ($this->hasError()) {
+             return $this->createResponse(null, true);
+         }
+ 
+-        $method = $method ?? (is_null($body) ? 'GET' : 'POST');
+-        $uri    = $uri ?? '/' . self::DEFAULT_SCRIPT;
++        $method = (isset($method) ? $method : (is_null($body) ? 'GET' : 'POST'));
++        $uri    = (isset($uri) ? $uri : '/' . self::DEFAULT_SCRIPT);
+         if ($query !== '') {
+             $uri .= '?' . $query;
+         }
+         $headers = array_merge(['Host' => 'localhost', 'Connection' => 'close'], $headers);
+         if ( ! is_null($body) && ! isset($headers['Transfer-Encoding'])) {
+-            $headers['Content-Length'] = $headers['Content-Length'] ?? strlen($body);
++            $headers['Content-Length'] = (isset($headers['Content-Length']) ? $headers['Content-Length'] : strlen($body));
+         }
+ 
+         $data = "$method $uri HTTP/1.1\r\n";
+@@ -563,7 +563,7 @@ class Tester
+ 
+         $responses = $this->rawRequest($data, null, $readTimeout, $method === 'HEAD');
+ 
+-        return $responses[0] ?? $this->createResponse();
++        return (isset($responses[0]) ? $responses[0] : $this->createResponse());
+     }
+ 
+     /**
+@@ -577,11 +577,11 @@ class Tester
+      * @return Response[]
+      */
+     public function rawRequest(
+-        string $data,
+-        int $expectedCount = null,
+-        int $readTimeout = 30,
+-        bool $noBody = false
+-    ): array {
++        $data,
++        $expectedCount = null,
++        $readTimeout = 30,
++        $noBody = false
++    ) {
+         if ($this->hasError()) {
+             return [];
+         }
+@@ -659,7 +659,7 @@ class Tester
+      *
+      * @return string
+      */
+-    private function createIni(array $iniEntries): string
++    private function createIni(array $iniEntries)
+     {
+         $content = '';
+         foreach ($iniEntries + ['html_errors' => '0'] as $iniEntryName => $iniEntryValue) {
+@@ -674,7 +674,7 @@ class Tester
+      *
+      * @return string
+      */
+-    private function createConfig(): string
++    private function createConfig()
+     {
+         $mpm    = self::getMpm();
+         $config = [
+@@ -722,7 +722,7 @@ class Tester
+      *
+      * @return string
+      */
+-    private function processTemplate(string $template)
++    private function processTemplate($template)
+     {
+         $vars = [
+             'DOCROOT' => ['getDocRoot'],
+@@ -758,7 +758,7 @@ class Tester
+      *
+      * @return string
+      */
+-    private function getLoadModule(string $name): string
++    private function getLoadModule($name)
+     {
+         if (in_array(str_replace('mpm_', '', $name), self::getStaticModules())) {
+             return '';
+@@ -776,7 +776,7 @@ class Tester
+     /**
+      * @return string
+      */
+-    public function getAddr(): string
++    public function getAddr()
+     {
+         return '127.0.0.1:' . $this->getPort();
+     }
+@@ -786,7 +786,7 @@ class Tester
+      *
+      * @return int
+      */
+-    public function getPort(): int
++    public function getPort()
+     {
+         if ($this->port === null) {
+             $server     = stream_socket_server('tcp://127.0.0.1:0');
+@@ -804,7 +804,7 @@ class Tester
+      *
+      * @return string
+      */
+-    private function getFile(string $extension): string
++    private function getFile($extension)
+     {
+         return $this->fileName . $extension;
+     }
+@@ -817,7 +817,7 @@ class Tester
+      *
+      * @return string
+      */
+-    private function makeFile(string $extension, string $content = ''): string
++    private function makeFile($extension, $content = '')
+     {
+         $filePath = $this->getFile($extension);
+         file_put_contents($filePath, $content);
+@@ -834,7 +834,7 @@ class Tester
+      *
+      * @return string
+      */
+-    public function makeDir(string $extension): string
++    public function makeDir($extension)
+     {
+         $dirPath = $this->getFile($extension);
+         if ( ! is_dir($dirPath)) {
+@@ -849,7 +849,7 @@ class Tester
+      *
+      * @return string
+      */
+-    public function getDocRoot(): string
++    public function getDocRoot()
+     {
+         return $this->makeDir(self::DIR_EXT_DOCROOT);
+     }
+@@ -877,10 +877,10 @@ class Tester
+      * @return Response
+      */
+     private function createResponse(
+-        string $data = null,
+-        bool $expectInvalid = false,
+-        bool $noBody = false
+-    ): Response {
++        $data = null,
++        $expectInvalid = false,
++        $noBody = false
++    ) {
+         return new Response($this, $data, $expectInvalid, $noBody);
+     }
+ 
+@@ -891,7 +891,7 @@ class Tester
+      *
+      * @return string[]
+      */
+-    private function getLogLines(bool $all = false): array
++    private function getLogLines($all = false)
+     {
+         $logFile = $this->getFile(self::FILE_EXT_LOG_ERR);
+         if ($all) {
+@@ -929,7 +929,7 @@ class Tester
+      *
+      * @return false
+      */
+-    public function error(string $msg): bool
++    public function error($msg)
+     {
+         $this->error = 'ERROR: ' . $msg . "\n";
+ 
+@@ -956,7 +956,7 @@ class Tester
+      *
+      * @return bool
+      */
+-    public function expectLogPattern(string $pattern, int $timeoutSeconds = 10): bool
++    public function expectLogPattern($pattern, $timeoutSeconds = 10)
+     {
+         if ($this->hasError()) {
+             return false;
+@@ -985,7 +985,7 @@ class Tester
+      *
+      * @return bool
+      */
+-    public function expectLogStartNotices(): bool
++    public function expectLogStartNotices()
+     {
+         return $this->expectLogPattern('/resuming normal operations/', 60);
+     }
+@@ -995,7 +995,7 @@ class Tester
+      *
+      * @return bool
+      */
+-    public function expectLogTerminatingNotices(): bool
++    public function expectLogTerminatingNotices()
+     {
+         return $this->expectLogPattern('/caught SIGTERM, shutting down/', 60);
+     }
+@@ -1008,9 +1008,9 @@ class Tester
+      * @param bool              $isCommand Whether message is a command array.
+      */
+     private function trace(
+-        string $title,
++        $title,
+         $message = null,
+-        bool $isCommand = false
++        $isCommand = false
+     ) {
+         if ($this->debug) {
+             echo "\n";
+diff --git a/sapi/apache2handler/tests/virtual-fatal-error.phpt b/sapi/apache2handler/tests/virtual-fatal-error.phpt
+index a1a58fb..a4f1f17 100644
+--- a/sapi/apache2handler/tests/virtual-fatal-error.phpt
++++ b/sapi/apache2handler/tests/virtual-fatal-error.phpt
+@@ -27,7 +27,7 @@ register_shutdown_function(function () {
+     echo "shutdown\n";
+ });
+ echo "before\n";
+-virtual('/' . (\$_GET['include'] ?? 'fatal') . '.php');
++virtual('/' . (isset(\$_GET['include']) ? \$_GET['include'] : 'fatal') . '.php');
+ deep(20000, false);
+ echo "after\n";
+ EOT
+diff --git a/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc
+index 67ee515..95ef819 100644
+--- a/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc
++++ b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc
+@@ -4,4 +4,4 @@ move_uploaded_file($_FILES['moved']['tmp_name'], $dir . '/moved');
+ $temp = fopen('php://temp/maxmemory:0', 'w+');
+ fwrite($temp, 'x');
+ file_put_contents('php://stderr', count(glob($dir . '/*')) . " files before the hard memory limit\n");
+-random_bytes(64 * 1024 * 1024);
++str_repeat('x', 64 * 1024 * 1024);
+diff --git a/tests/basic/oom_rfc1867.inc b/tests/basic/oom_rfc1867.inc
+index 8ba1957..4f3b303 100644
+--- a/tests/basic/oom_rfc1867.inc
++++ b/tests/basic/oom_rfc1867.inc
+@@ -8,14 +8,14 @@
+ 
+ const OOM_RFC1867_BOUNDARY = '---------------------------12345';
+ 
+-function oom_rfc1867_part($fh, string $headers, string $body)
++function oom_rfc1867_part($fh, $headers, $body)
+ {
+     fwrite($fh, '--' . OOM_RFC1867_BOUNDARY . "\r\n" . $headers . "\r\n\r\n" . $body . "\r\n");
+ }
+ 
+ /* Writes $bytes bytes of $char, a chunk at a time, so the test itself doesn't
+  * need a multi-megabyte string in memory. */
+-function oom_rfc1867_fill($fh, int $bytes, string $char = 'A')
++function oom_rfc1867_fill($fh, $bytes, $char = 'A')
+ {
+     while ($bytes > 0) {
+         $chunk = min($bytes, 1024 * 1024);
+@@ -29,7 +29,7 @@ function oom_rfc1867_fill($fh, int $bytes, string $char = 'A')
+  *
+  * $extraIni is passed as additional -d options, for the paths that only run
+  * with a given extension configured (mbstring translation, upload progress). */
+-function oom_rfc1867_request(callable $writeBody, string $memoryLimit = '8M', array $extraIni = [], $target = null)
++function oom_rfc1867_request(callable $writeBody, $memoryLimit = '8M', array $extraIni = [], $target = null)
+ {
+     $bodyFile = tempnam(sys_get_temp_dir(), 'oom_rfc1867');
+     $fh = fopen($bodyFile, 'wb');
+@@ -61,7 +61,7 @@ function oom_rfc1867_request(callable $writeBody, string $memoryLimit = '8M', ar
+         'CONTENT_TYPE' => 'multipart/form-data; boundary=' . OOM_RFC1867_BOUNDARY,
+         'CONTENT_LENGTH' => filesize($bodyFile),
+         'REQUEST_METHOD' => 'POST',
+-        'SCRIPT_FILENAME' => $target ?? __DIR__ . '/oom_rfc1867_target.inc',
++        'SCRIPT_FILENAME' => (isset($target) ? $target : __DIR__ . '/oom_rfc1867_target.inc'),
+     ]);
+ 
+     $spec = [

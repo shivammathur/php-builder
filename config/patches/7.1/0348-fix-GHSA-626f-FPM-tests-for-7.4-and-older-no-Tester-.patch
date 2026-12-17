@@ -1,0 +1,53 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:57:41 +0100
+Subject: fix GHSA-626f FPM tests for 7.4 and older (no
+ Tester::expectLogPattern())
+
+(cherry picked from commit 6ebf98b0d4dce47bd30ac1fcfbd89231f24d27ac)
+(cherry picked from commit ef0765fc85eb5de3a337afd044247b7d423b71ad)
+(cherry picked from commit 90749c888cfe49633844d54cfba00369ccd55b8f)
+---
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt | 9 ++++++++-
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt            | 9 ++++++++-
+ 2 files changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+index 664376d..db8fc8b 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+@@ -68,7 +68,14 @@ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+ 
+-$tester->expectLogPattern('/child \d+ exited with code \d+/');
++/* Wait until the child exits */
++$exited = false;
++while (!$exited && ($lines = $tester->getLogLines(1, true))) {
++    $exited = preg_match('/child \d+ exited with code \d+/', $lines[0]) === 1;
++}
++if (!$exited) {
++    echo "The child did not exit\n";
++}
+ var_dump(glob($uploadDir . '/*'));
+ 
+ $tester->terminate();
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+index c3afb30..9914e4a 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+@@ -70,7 +70,14 @@ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+ 
+-$tester->expectLogPattern('/child \d+ exited with code \d+/');
++/* Wait until the child exits */
++$exited = false;
++while (!$exited && ($lines = $tester->getLogLines(1, true))) {
++    $exited = preg_match('/child \d+ exited with code \d+/', $lines[0]) === 1;
++}
++if (!$exited) {
++    echo "The child did not exit\n";
++}
+ var_dump(glob($uploadDir . '/*'));
+ 
+ $tester->terminate();

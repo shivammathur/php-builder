@@ -48,5 +48,4 @@
 0048-Accept-the-system-tzdata-version-in-timezone_version.patch
 0049-Backport-gd-test-expectations-from-PHP-8.6.patch
 0050-Don-t-use-libimagequant-in-imagetruecolortopalette.patch
-0051-ext-soap-fix-DTD-node-being-matched-as-an-element.patch
-0052-fix-dtd_named_like_root_request-test-for-8.5-and-new.patch
+0051-Allow-building-with-libcurl-7.58-on-Ubuntu-bionic.patch

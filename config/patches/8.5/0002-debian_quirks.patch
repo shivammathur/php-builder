@@ -13,10 +13,10 @@ Subject: debian_quirks
  7 files changed, 20 insertions(+), 15 deletions(-)
 
 diff --git a/configure.ac b/configure.ac
-index 2420b94..ea4f78d 100644
+index 76d8a43..9050cc6 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -1143,7 +1143,7 @@ AS_VAR_IF([PHP_CLI], [no], [with_pear=no])
+@@ -1154,7 +1154,7 @@ AS_VAR_IF([PHP_CLI], [no], [with_pear=no])
  PHP_ARG_WITH([pear],
    [whether to install PEAR],
    [AS_HELP_STRING([[--with-pear[=DIR]]],
@@ -25,7 +25,7 @@ index 2420b94..ea4f78d 100644
    [no],
    [yes])
  
-@@ -1171,6 +1171,8 @@ AS_VAR_IF([PHP_PEAR], [no],, [
+@@ -1182,6 +1182,8 @@ AS_VAR_IF([PHP_PEAR], [no],, [
      [pear])
  ])
  
@@ -34,7 +34,7 @@ index 2420b94..ea4f78d 100644
  dnl Configuring Zend and TSRM.
  dnl ----------------------------------------------------------------------------
  
-@@ -1340,6 +1342,8 @@ datadir=$(eval eval echo $datadir)
+@@ -1351,6 +1353,8 @@ datadir=$(eval eval echo $datadir)
  dnl Build extension directory path.
  ZEND_MODULE_API_NO=$($EGREP '#define ZEND_MODULE_API_NO ' $srcdir/Zend/zend_modules.h|"${SED}" 's/#define ZEND_MODULE_API_NO //')
  
@@ -44,10 +44,10 @@ index 2420b94..ea4f78d 100644
    [Default directory for dynamically loadable PHP extensions. If left empty, it
    is determined automatically. Can be overridden using the PHP 'extension_dir'
 diff --git a/php.ini-development b/php.ini-development
-index 2760f16..21cefe4 100644
+index 1ae1227..9628642 100644
 --- a/php.ini-development
 +++ b/php.ini-development
-@@ -747,7 +747,7 @@ default_charset = "UTF-8"
+@@ -730,7 +730,7 @@ default_charset = "UTF-8"
  ;;;;;;;;;;;;;;;;;;;;;;;;;
  
  ; UNIX: "/path1:/path2"
@@ -57,10 +57,10 @@ index 2760f16..21cefe4 100644
  ; Windows: "\path1;\path2"
  ;include_path = ".;c:\php\includes"
 diff --git a/php.ini-production b/php.ini-production
-index e028990..93830da 100644
+index 03bddbb..e80fdab 100644
 --- a/php.ini-production
 +++ b/php.ini-production
-@@ -749,7 +749,7 @@ default_charset = "UTF-8"
+@@ -732,7 +732,7 @@ default_charset = "UTF-8"
  ;;;;;;;;;;;;;;;;;;;;;;;;;
  
  ; UNIX: "/path1:/path2"
@@ -70,11 +70,11 @@ index e028990..93830da 100644
  ; Windows: "\path1;\path2"
  ;include_path = ".;c:\php\includes"
 diff --git a/sapi/cli/php.1.in b/sapi/cli/php.1.in
-index 797ef32..4db0dd6 100644
+index e85345d..9020be5 100644
 --- a/sapi/cli/php.1.in
 +++ b/sapi/cli/php.1.in
-@@ -367,13 +367,14 @@ Shows configuration for extension
- Show configuration file names
+@@ -370,13 +370,14 @@ Show configuration file names
+ Show INI entries that differ from the built-in default
  .SH FILES
  .TP 15
 -.B php\-cli.ini

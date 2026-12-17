@@ -1,0 +1,24 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Thu, 10 Dec 2026 14:23:14 +0100
+Subject: Fix GHSA-r6x9-5r99-36j7 for 7.2 and older: also release the result's
+ connection reference on the prepare EOF error path
+
+---
+ ext/mysqlnd/mysqlnd_ps.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/ext/mysqlnd/mysqlnd_ps.c b/ext/mysqlnd/mysqlnd_ps.c
+index 0a51a5b..70e46ac 100644
+--- a/ext/mysqlnd/mysqlnd_ps.c
++++ b/ext/mysqlnd/mysqlnd_ps.c
+@@ -347,6 +347,10 @@ mysqlnd_stmt_prepare_read_eof(MYSQLND_STMT * s)
+ 		if (FAIL == (ret = PACKET_READ(fields_eof))) {
+ 			if (stmt->result) {
+ 				stmt->result->m.free_result_contents(stmt->result);
++				if (stmt->result->conn) {
++					stmt->result->conn->m->free_reference(stmt->result->conn);
++					stmt->result->conn = NULL;
++				}
+ 				mnd_pefree(stmt->result, stmt->result->persistent);
+ 				/* The memset() below resets the statement, so release what it still owns first. */
+ 				conn->m->free_reference(conn);

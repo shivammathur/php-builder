@@ -1,0 +1,250 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 13 Dec 2026 10:29:12 +0100
+Subject: Allow building with libcurl 7.58 on Ubuntu bionic
+
+Put back the guards for the libcurl 7.59 - 7.61 symbols that upstream
+edb9f65f16b removed.
+---
+ ext/curl/config.m4      |   2 +-
+ ext/curl/curl.stub.php  |  10 ++++++++++
+ ext/curl/curl_arginfo.h | Bin 78431 -> 78791 bytes
+ ext/curl/interface.c    |  14 ++++++++++++++
+ ext/curl/share.c        |   4 ++++
+ 5 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/ext/curl/config.m4 b/ext/curl/config.m4
+index 5f424be..d19294e 100644
+--- a/ext/curl/config.m4
++++ b/ext/curl/config.m4
+@@ -4,7 +4,7 @@ PHP_ARG_WITH([curl],
+     [Include cURL support])])
+ 
+ if test "$PHP_CURL" != "no"; then
+-  PKG_CHECK_MODULES([CURL], [libcurl >= 7.61.0])
++  PKG_CHECK_MODULES([CURL], [libcurl >= 7.58.0])
+   PKG_CHECK_VAR([CURL_FEATURES], [libcurl], [supported_features])
+ 
+   PHP_EVAL_LIBLINE([$CURL_LIBS], [CURL_SHARED_LIBADD])
+diff --git a/ext/curl/curl.stub.php b/ext/curl/curl.stub.php
+index 6953f0e..f1309f4 100644
+--- a/ext/curl/curl.stub.php
++++ b/ext/curl/curl.stub.php
+@@ -3042,6 +3042,7 @@
+  */
+ const CURLSSH_AUTH_GSSAPI = UNKNOWN;
+ 
++#if LIBCURL_VERSION_NUM >= 0x073b00 /* Available since 7.59.0 */
+ /**
+  * @var int
+  * @cvalue CURLINFO_FILETIME_T
+@@ -3057,7 +3058,9 @@
+  * @cvalue CURLOPT_TIMEVALUE_LARGE
+  */
+ const CURLOPT_TIMEVALUE_LARGE = UNKNOWN;
++#endif
+ 
++#if LIBCURL_VERSION_NUM >= 0x073c00 /* Available since 7.60.0 */
+ /**
+  * @var int
+  * @cvalue CURLOPT_DNS_SHUFFLE_ADDRESSES
+@@ -3068,7 +3071,9 @@
+  * @cvalue CURLOPT_HAPROXYPROTOCOL
+  */
+ const CURLOPT_HAPROXYPROTOCOL = UNKNOWN;
++#endif
+ 
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ /**
+  * @var int
+  * @cvalue CURL_LOCK_DATA_PSL
+@@ -3079,6 +3084,7 @@
+  * @cvalue CURLAUTH_BEARER
+  */
+ const CURLAUTH_BEARER = UNKNOWN;
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x080600 /* Available since 8.6.0 */
+ /**
+  * @var int
+@@ -3086,6 +3092,7 @@
+  */
+ const CURLINFO_QUEUE_TIME_T = UNKNOWN;
+ #endif
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ /**
+  * @var int
+  * @cvalue CURLINFO_APPCONNECT_TIME_T
+@@ -3121,6 +3128,7 @@
+  * @cvalue CURLINFO_TOTAL_TIME_T
+  */
+ const CURLINFO_TOTAL_TIME_T = UNKNOWN;
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x080700 /* Available since 8.7.0 */
+ /**
+  * @var int
+@@ -3149,6 +3157,7 @@
+  */
+ const CURLINFO_SIZE_DELIVERED = UNKNOWN;
+ #endif
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ /**
+  * @var int
+  * @cvalue CURLOPT_DISALLOW_USERNAME_IN_URL
+@@ -3164,6 +3173,7 @@
+  * @cvalue CURLOPT_TLS13_CIPHERS
+  */
+ const CURLOPT_TLS13_CIPHERS = UNKNOWN;
++#endif
+ 
+ #if LIBCURL_VERSION_NUM >= 0x073e00 /* Available since 7.62.0 */
+ /**
+diff --git a/ext/curl/curl_arginfo.h b/ext/curl/curl_arginfo.h
+index c38d581..1ec9c32 100644
+--- a/ext/curl/curl_arginfo.h
++++ b/ext/curl/curl_arginfo.h
+@@ -1,5 +1,5 @@
+ /* This is a generated file, edit curl.stub.php instead.
+- * Stub hash: 5da31d6790f9db408cac4aed3f81f7affb2849a6 */
++ * Stub hash: 4d9c9d75d48dc854b22be03b82188fcc1c8263a4 */
+ 
+ #include "zend_attributes.h"
+ #include "zend_constants.h"
+@@ -813,16 +813,23 @@ static void register_curl_symbols(int module_number)
+ 	REGISTER_LONG_CONSTANT("CURL_VERSION_BROTLI", CURL_VERSION_BROTLI, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURL_LOCK_DATA_CONNECT", CURL_LOCK_DATA_CONNECT, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLSSH_AUTH_GSSAPI", CURLSSH_AUTH_GSSAPI, CONST_PERSISTENT);
++#if LIBCURL_VERSION_NUM >= 0x073b00 /* Available since 7.59.0 */
+ 	REGISTER_LONG_CONSTANT("CURLINFO_FILETIME_T", CURLINFO_FILETIME_T, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLOPT_HAPPY_EYEBALLS_TIMEOUT_MS", CURLOPT_HAPPY_EYEBALLS_TIMEOUT_MS, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLOPT_TIMEVALUE_LARGE", CURLOPT_TIMEVALUE_LARGE, CONST_PERSISTENT);
++#endif
++#if LIBCURL_VERSION_NUM >= 0x073c00 /* Available since 7.60.0 */
+ 	REGISTER_LONG_CONSTANT("CURLOPT_DNS_SHUFFLE_ADDRESSES", CURLOPT_DNS_SHUFFLE_ADDRESSES, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLOPT_HAPROXYPROTOCOL", CURLOPT_HAPROXYPROTOCOL, CONST_PERSISTENT);
++#endif
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 	REGISTER_LONG_CONSTANT("CURL_LOCK_DATA_PSL", CURL_LOCK_DATA_PSL, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLAUTH_BEARER", CURLAUTH_BEARER, CONST_PERSISTENT);
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x080600 /* Available since 8.6.0 */
+ 	REGISTER_LONG_CONSTANT("CURLINFO_QUEUE_TIME_T", CURLINFO_QUEUE_TIME_T, CONST_PERSISTENT);
+ #endif
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 	REGISTER_LONG_CONSTANT("CURLINFO_APPCONNECT_TIME_T", CURLINFO_APPCONNECT_TIME_T, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLINFO_CONNECT_TIME_T", CURLINFO_CONNECT_TIME_T, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLINFO_NAMELOOKUP_TIME_T", CURLINFO_NAMELOOKUP_TIME_T, CONST_PERSISTENT);
+@@ -830,6 +837,7 @@ static void register_curl_symbols(int module_number)
+ 	REGISTER_LONG_CONSTANT("CURLINFO_REDIRECT_TIME_T", CURLINFO_REDIRECT_TIME_T, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLINFO_STARTTRANSFER_TIME_T", CURLINFO_STARTTRANSFER_TIME_T, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLINFO_TOTAL_TIME_T", CURLINFO_TOTAL_TIME_T, CONST_PERSISTENT);
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x080700 /* Available since 8.7.0 */
+ 	REGISTER_LONG_CONSTANT("CURLINFO_USED_PROXY", CURLINFO_USED_PROXY, CONST_PERSISTENT);
+ #endif
+@@ -842,9 +850,11 @@ static void register_curl_symbols(int module_number)
+ #if LIBCURL_VERSION_NUM >= 0x081400 /* Available since 8.20.0 */
+ 	REGISTER_LONG_CONSTANT("CURLINFO_SIZE_DELIVERED", CURLINFO_SIZE_DELIVERED, CONST_PERSISTENT);
+ #endif
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 	REGISTER_LONG_CONSTANT("CURLOPT_DISALLOW_USERNAME_IN_URL", CURLOPT_DISALLOW_USERNAME_IN_URL, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLOPT_PROXY_TLS13_CIPHERS", CURLOPT_PROXY_TLS13_CIPHERS, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLOPT_TLS13_CIPHERS", CURLOPT_TLS13_CIPHERS, CONST_PERSISTENT);
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x073e00 /* Available since 7.62.0 */
+ 	REGISTER_LONG_CONSTANT("CURLOPT_DOH_URL", CURLOPT_DOH_URL, CONST_PERSISTENT);
+ 	REGISTER_LONG_CONSTANT("CURLOPT_UPKEEP_INTERVAL_MS", CURLOPT_UPKEEP_INTERVAL_MS, CONST_PERSISTENT);
+diff --git a/ext/curl/interface.c b/ext/curl/interface.c
+index 144ae4a..bb26085 100644
+--- a/ext/curl/interface.c
++++ b/ext/curl/interface.c
+@@ -1823,10 +1823,16 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
+ 		case CURLOPT_SUPPRESS_CONNECT_HEADERS:
+ 		case CURLOPT_SOCKS5_AUTH:
+ 		case CURLOPT_SSH_COMPRESSION:
++#if LIBCURL_VERSION_NUM >= 0x073b00 /* Available since 7.59.0 */
+ 		case CURLOPT_HAPPY_EYEBALLS_TIMEOUT_MS:
++#endif
++#if LIBCURL_VERSION_NUM >= 0x073c00 /* Available since 7.60.0 */
+ 		case CURLOPT_DNS_SHUFFLE_ADDRESSES:
+ 		case CURLOPT_HAPROXYPROTOCOL:
++#endif
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 		case CURLOPT_DISALLOW_USERNAME_IN_URL:
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x073e00 /* Available since 7.62.0 */
+ 		case CURLOPT_UPKEEP_INTERVAL_MS:
+ 		case CURLOPT_UPLOAD_BUFFERSIZE:
+@@ -1937,8 +1943,10 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
+ 		case CURLOPT_PROXY_TLSAUTH_USERNAME:
+ 		case CURLOPT_ABSTRACT_UNIX_SOCKET:
+ 		case CURLOPT_REQUEST_TARGET:
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 		case CURLOPT_PROXY_TLS13_CIPHERS:
+ 		case CURLOPT_TLS13_CIPHERS:
++#endif
+ #if LIBCURL_VERSION_NUM >= 0x074001 /* Available since 7.64.1 */
+ 		case CURLOPT_ALTSVC:
+ #endif
+@@ -2230,7 +2238,9 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
+ 		case CURLOPT_MAX_RECV_SPEED_LARGE:
+ 		case CURLOPT_MAX_SEND_SPEED_LARGE:
+ 		case CURLOPT_MAXFILESIZE_LARGE:
++#if LIBCURL_VERSION_NUM >= 0x073b00 /* Available since 7.59.0 */
+ 		case CURLOPT_TIMEVALUE_LARGE:
++#endif
+ 			lval = zval_get_long(zvalue);
+ 			error = curl_easy_setopt(ch->cp, option, (curl_off_t)lval);
+ 			break;
+@@ -2499,7 +2509,9 @@ PHP_FUNCTION(curl_getinfo)
+ 		double d_code;
+ 		struct curl_certinfo *ci = NULL;
+ 		zval listcode;
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* 7.61.0 */
+ 		curl_off_t co;
++#endif
+ 
+ 		array_init(return_value);
+ 
+@@ -2606,6 +2618,7 @@ PHP_FUNCTION(curl_getinfo)
+ 		if (curl_easy_getinfo(ch->cp, CURLINFO_SCHEME, &s_code) == CURLE_OK) {
+ 			CAAS("scheme", s_code);
+ 		}
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 		if (curl_easy_getinfo(ch->cp, CURLINFO_APPCONNECT_TIME_T, &co) == CURLE_OK) {
+ 			CAAL("appconnect_time_us", co);
+ 		}
+@@ -2637,6 +2650,7 @@ PHP_FUNCTION(curl_getinfo)
+ 		if (curl_easy_getinfo(ch->cp, CURLINFO_TOTAL_TIME_T, &co) == CURLE_OK) {
+ 			CAAL("total_time_us", co);
+ 		}
++#endif
+ 		if (ch->header.str) {
+ 			CAASTR("request_header", ch->header.str);
+ 		}
+diff --git a/ext/curl/share.c b/ext/curl/share.c
+index 56cd804..dac988d 100644
+--- a/ext/curl/share.c
++++ b/ext/curl/share.c
+@@ -182,9 +182,11 @@ PHP_FUNCTION(curl_share_init_persistent)
+ 			case CURL_LOCK_DATA_CONNECT:
+ 				persistent_id |= 1 << 2;
+ 				break;
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 			case CURL_LOCK_DATA_PSL:
+ 				persistent_id |= 1 << 3;
+ 				break;
++#endif
+ 
+ 			// Unknown options
+ 			default:
+@@ -211,9 +213,11 @@ PHP_FUNCTION(curl_share_init_persistent)
+ 		add_next_index_long(&share_opts_prop, CURL_LOCK_DATA_CONNECT);
+ 	}
+ 
++#if LIBCURL_VERSION_NUM >= 0x073d00 /* Available since 7.61.0 */
+ 	if (persistent_id & (1 << 3)) {
+ 		add_next_index_long(&share_opts_prop, CURL_LOCK_DATA_PSL);
+ 	}
++#endif
+ 
+ 	zend_update_property(curl_share_persistent_ce, Z_OBJ_P(return_value), ZEND_STRL("options"), &share_opts_prop);
+ 

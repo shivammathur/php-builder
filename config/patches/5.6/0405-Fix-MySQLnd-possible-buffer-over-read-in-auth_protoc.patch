@@ -1,0 +1,47 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Mon, 23 Nov 2026 21:38:08 +0100
+Subject: Fix MySQLnd possible buffer over read in auth_protocol: VC11
+ compatibility
+
+Visual C++ 2012 compiles C89: remaining_size and auth_protocol are
+declared at the start of their block.
+
+(cherry picked from commit 7ccb09cfac8930c8880a76d40a0ddfef2962c24b)
+---
+ ext/mysqlnd/mysqlnd_wireprotocol.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/ext/mysqlnd/mysqlnd_wireprotocol.c b/ext/mysqlnd/mysqlnd_wireprotocol.c
+index da0a04c..c02a17c 100644
+--- a/ext/mysqlnd/mysqlnd_wireprotocol.c
++++ b/ext/mysqlnd/mysqlnd_wireprotocol.c
+@@ -431,9 +431,11 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	}
+ 
+ 	if (packet->server_capabilities & CLIENT_PLUGIN_AUTH) {
++		size_t remaining_size;
++
+ 		BAIL_IF_NO_MORE_DATA;
+ 		/* The server is 5.5.x and supports authentication plugins */
+-		size_t remaining_size = packet->header.size - (size_t)(p - buf);
++		remaining_size = packet->header.size - (size_t)(p - buf);
+ 		if (remaining_size == 0) {
+ 			/* Might be better to fail but this will fail anyway */
+ 			packet->auth_protocol = estrdup("");
+@@ -441,6 +443,7 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 			/* Check if NUL present */
+ 			char *null_terminator = memchr(p, '\0', remaining_size);
+ 			size_t auth_protocol_len;
++			char *auth_protocol;
+ 			if (null_terminator) {
+ 				/* If present, do basically estrdup */
+ 				auth_protocol_len = null_terminator - (char *)p;
+@@ -448,7 +451,7 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 				/* If not present, copy the rest of the buffer */
+ 				auth_protocol_len = remaining_size;
+ 			}
+-			char *auth_protocol = emalloc(auth_protocol_len + 1);
++			auth_protocol = emalloc(auth_protocol_len + 1);
+ 			memcpy(auth_protocol, p, auth_protocol_len);
+ 			auth_protocol[auth_protocol_len] = '\0';
+ 			packet->auth_protocol = auth_protocol;

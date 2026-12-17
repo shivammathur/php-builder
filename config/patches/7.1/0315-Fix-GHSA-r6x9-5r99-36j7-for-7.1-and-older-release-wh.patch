@@ -1,0 +1,23 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Thu, 10 Dec 2026 13:07:22 +0100
+Subject: Fix GHSA-r6x9-5r99-36j7 for 7.1 and older: release what the
+ statement owns on the prepare EOF error path
+
+---
+ ext/mysqlnd/mysqlnd_ps.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/ext/mysqlnd/mysqlnd_ps.c b/ext/mysqlnd/mysqlnd_ps.c
+index cacaa80..0a51a5b 100644
+--- a/ext/mysqlnd/mysqlnd_ps.c
++++ b/ext/mysqlnd/mysqlnd_ps.c
+@@ -348,6 +348,9 @@ mysqlnd_stmt_prepare_read_eof(MYSQLND_STMT * s)
+ 			if (stmt->result) {
+ 				stmt->result->m.free_result_contents(stmt->result);
+ 				mnd_pefree(stmt->result, stmt->result->persistent);
++				/* The memset() below resets the statement, so release what it still owns first. */
++				conn->m->free_reference(conn);
++				mnd_pefree(stmt->execute_cmd_buffer.buffer, stmt->persistent);
+ 				/* XXX: This will crash, because we will null also the methods.
+ 					But seems it happens in extreme cases or doesn't. Should be fixed by exporting a function
+ 					(from mysqlnd_driver.c?) to do the reset.

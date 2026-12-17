@@ -9,12 +9,16 @@ This delta is recovered from previous versions of the system timezone patch in
 Debian, and appears to have inadvertently been dropped. Author unknown.
 
 To be used in tandem with use_embedded_timezonedb.patch and use_embedded_timezonedb_fixes.patch.
+
+The guessed name is used only when the system timezone database has it; the
+abbreviation table still returns legacy aliases (Asia/Calcutta, Asia/Katmandu)
+that tzdata has moved to the tzdata-legacy package.
 ---
  ext/date/php_date.c | 17 +++++++++++++++++
  1 file changed, 17 insertions(+)
 
 diff --git a/ext/date/php_date.c b/ext/date/php_date.c
-index d0e14e9..28e91c0 100644
+index d0e14e9..6bca56b 100644
 --- a/ext/date/php_date.c
 +++ b/ext/date/php_date.c
 @@ -1050,6 +1050,23 @@ static char* guess_timezone(const timelib_tzdb *tzdb)
@@ -32,7 +36,7 @@ index d0e14e9..28e91c0 100644
 +		if (ta) {
 +			tzid = timelib_timezone_id_from_abbr(ta->tm_zone, ta->tm_gmtoff, ta->tm_isdst);
 +		}
-+		if (! tzid) {
++		if (! tzid || !timelib_timezone_id_is_valid(tzid, tzdb)) {
 +			tzid = "UTC";
 +		}
 +

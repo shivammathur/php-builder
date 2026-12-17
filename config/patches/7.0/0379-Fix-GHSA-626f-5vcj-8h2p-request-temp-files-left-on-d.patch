@@ -1,0 +1,706 @@
+From: Alexandre Daubois <alex.daubois@gmail.com>
+Date: Fri, 11 Dec 2026 15:46:37 +0100
+Subject: Fix GHSA-626f-5vcj-8h2p: request temp files left on disk when the
+ request ends abnormally
+
+cgi, fpm and litespeed don't call php_request_shutdown() when
+php_request_startup() fails, so the uploaded files and the request body
+buffered to a temporary file stayed in upload_tmp_dir. Running out of memory
+while parsing the body, or a client abort while a startup warning is written
+to the FastCGI connection, let a client fill the disk this way. Remove them
+in php_request_startup() when it catches the bailout.
+
+The hard timeout and the hard memory limit end the process with _exit(),
+which skips both php_request_shutdown() and the bailout handler of
+php_request_startup(), so these files and the spill files of temporary
+streams stayed on disk too. Track them and unlink them from a new
+zend_on_hard_exit hook, called right before both _exit().
+
+Each thread keeps the files in its own linked list, where every change is
+a single pointer store behind a compiler barrier, so the hard timeout
+handler, which HANDLE_BLOCK_INTERRUPTIONS() does not hold off without zend
+signals, always walks a consistent list. A new PHP_TMP_FILE_TRACK flag
+tracks a file right after mkstemp(), before the zend_string_init() that can
+hit the hard memory limit, for uploads and temporary streams alike.
+
+_exit() ends every thread, so under ZTS each file is also linked into a
+process-wide list that the hook walks, under a mutex that only guards
+pointer updates. ZTS never runs the hook from a signal handler, and nothing
+under the mutex allocates through ZendMM.
+
+Co-authored-by: Jakub Zelenka <bukka@php.net>
+(cherry picked from commit 45d7350a8ad72b92787a9910281ceab2b7ed6afc)
+(cherry picked from commit 28159a6e23e5faacc712bc73386f8807a8286ecf)
+(cherry picked from commit 48725789ba3404df81fb91483b20a5e93564a1a0)
+(cherry picked from commit 518621b53cf749523a741a0f10933e0a3cc1551f)
+(cherry picked from commit d0ac05446f80bd3839c3e1e30f56bc9fc6131eff)
+(cherry picked from commit e585bd190f7b3f5ebb141f470ce08b0e9512a151)
+(cherry picked from commit ae7312471c4e57093fc0aadab48c8474a60844f5)
+---
+ Zend/zend.c                                        |   2 +
+ Zend/zend.h                                        |   1 +
+ Zend/zend_alloc.c                                  |   4 +
+ main/main.c                                        |  11 ++
+ main/php_open_temporary_file.c                     | 143 ++++++++++++++++++++-
+ main/php_open_temporary_file.h                     |   9 ++
+ main/rfc1867.c                                     |   4 +-
+ main/streams/plain_wrapper.c                       |   3 +-
+ ...hsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt |  87 +++++++++++++
+ .../tests/ghsa-626f-5vcj-8h2p-client-abort.phpt    |  89 +++++++++++++
+ tests/basic/GHSA-626f-5vcj-8h2p.phpt               |  35 +++++
+ .../GHSA-626f-5vcj-8h2p_hard_memory_limit.inc      |   7 +
+ .../GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt     |  39 ++++++
+ 13 files changed, 427 insertions(+), 7 deletions(-)
+ create mode 100644 sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+ create mode 100644 sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+ create mode 100644 tests/basic/GHSA-626f-5vcj-8h2p.phpt
+ create mode 100644 tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc
+ create mode 100644 tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt
+
+diff --git a/Zend/zend.c b/Zend/zend.c
+index bca1dbd..0480102 100644
+--- a/Zend/zend.c
++++ b/Zend/zend.c
+@@ -60,6 +60,8 @@ ZEND_API char *(*zend_getenv)(char *name, size_t name_len);
+ ZEND_API zend_string *(*zend_resolve_path)(const char *filename, int filename_len);
+ 
+ void (*zend_on_timeout)(int seconds);
++/* Called right before _exit() on a hard timeout or a hard memory limit, so it must be signal handler safe too */
++ZEND_API void (*zend_on_hard_exit)(void) = NULL;
+ 
+ static void (*zend_message_dispatcher_p)(zend_long message, const void *data);
+ static zval *(*zend_get_configuration_directive_p)(zend_string *name);
+diff --git a/Zend/zend.h b/Zend/zend.h
+index e4a0531..f5ac061 100644
+--- a/Zend/zend.h
++++ b/Zend/zend.h
+@@ -280,6 +280,7 @@ extern ZEND_API void (*zend_unblock_interruptions)(void);
+ extern ZEND_API void (*zend_ticks_function)(int ticks);
+ extern ZEND_API void (*zend_error_cb)(int type, const char *error_filename, const uint error_lineno, const char *format, va_list args) ZEND_ATTRIBUTE_PTR_FORMAT(printf, 4, 0);
+ extern ZEND_API void (*zend_on_timeout)(int seconds);
++extern ZEND_API void (*zend_on_hard_exit)(void);
+ extern ZEND_API int (*zend_stream_open_function)(const char *filename, zend_file_handle *handle);
+ extern size_t (*zend_vspprintf)(char **pbuf, size_t max_len, const char *format, va_list ap);
+ extern zend_string *(*zend_vstrpprintf)(size_t max_len, const char *format, va_list ap);
+diff --git a/Zend/zend_alloc.c b/Zend/zend_alloc.c
+index 62c72a3..4507c2d 100644
+--- a/Zend/zend_alloc.c
++++ b/Zend/zend_alloc.c
+@@ -405,6 +405,10 @@ ZEND_API ZEND_COLD ZEND_NORETURN void zend_mm_safe_error_ex(const char *format,
+ 	fflush(stderr);
+ # endif
+ 
++	if (zend_on_hard_exit) {
++		zend_on_hard_exit();
++	}
++
+ 	_exit(1);
+ }
+ 
+diff --git a/main/main.c b/main/main.c
+index bde5583..cb3bd44 100644
+--- a/main/main.c
++++ b/main/main.c
+@@ -1644,6 +1644,14 @@ int php_request_startup(void)
+ 		PG(modules_activated)=1;
+ 	} zend_catch {
+ 		retval = FAILURE;
++		/* cgi, fpm and litespeed skip php_request_shutdown() when startup fails */
++		if (SG(rfc1867_uploaded_files)) {
++			destroy_uploaded_files_hash();
++		}
++		if (SG(request_info).request_body) {
++			php_stream_close(SG(request_info).request_body);
++			SG(request_info).request_body = NULL;
++		}
+ 	} zend_end_try();
+ 
+ 	SG(sapi_started) = 1;
+@@ -2108,6 +2116,7 @@ int php_module_startup(sapi_module_struct *sf, zend_module_entry *additional_mod
+ 	zuf.getenv_function = sapi_getenv;
+ 	zuf.resolve_path_function = php_resolve_path_for_zend;
+ 	zend_startup(&zuf, NULL);
++	php_startup_tracked_temporary_files();
+ 
+ #if HAVE_SETLOCALE
+ 	setlocale(LC_CTYPE, "");
+@@ -2389,6 +2398,8 @@ void php_module_shutdown(void)
+ 	/* Destroys filter & transport registries too */
+ 	php_shutdown_stream_wrappers(module_number);
+ 
++	php_shutdown_tracked_temporary_files();
++
+ 	UNREGISTER_INI_ENTRIES();
+ 
+ 	/* close down the ini config */
+diff --git a/main/php_open_temporary_file.c b/main/php_open_temporary_file.c
+index be69af3..df3d01a 100644
+--- a/main/php_open_temporary_file.c
++++ b/main/php_open_temporary_file.c
+@@ -19,6 +19,7 @@
+ /* $Id$ */
+ 
+ #include "php.h"
++#include "php_open_temporary_file.h"
+ 
+ #include <errno.h>
+ #include <sys/types.h>
+@@ -57,6 +58,8 @@
+ #define P_tmpdir ""
+ #endif
+ 
++static void php_track_temporary_file(const char *path);
++
+ /* {{{ php_do_open_temporary_file */
+ 
+ /* Loosely based on a tempnam() implementation by UCLA */
+@@ -94,7 +97,7 @@
+  * SUCH DAMAGE.
+  */
+ 
+-static int php_do_open_temporary_file(const char *path, const char *pfx, zend_string **opened_path_p)
++static int php_do_open_temporary_file(const char *path, const char *pfx, zend_string **opened_path_p, uint32_t flags)
+ {
+ 	char *trailing_slash;
+ 	char opened_path[MAXPATHLEN];
+@@ -163,6 +166,10 @@ static int php_do_open_temporary_file(const char *path, const char *pfx, zend_st
+ 	}
+ #endif
+ 
++	if (fd != -1 && (flags & PHP_TMP_FILE_TRACK)) {
++		php_track_temporary_file(opened_path);
++	}
++
+ 	if (fd != -1 && opened_path_p) {
+ 		*opened_path_p = zend_string_init(opened_path, strlen(opened_path), 0);
+ 	}
+@@ -249,7 +256,7 @@ PHPAPI const char* php_get_temporary_directory(void)
+  * This function should do its best to return a file pointer to a newly created
+  * unique file, on every platform.
+  */
+-PHPAPI int php_open_temporary_fd_ex(const char *dir, const char *pfx, zend_string **opened_path_p, zend_bool open_basedir_check)
++int php_open_temporary_fd_flags(const char *dir, const char *pfx, zend_string **opened_path_p, uint32_t flags)
+ {
+ 	int fd;
+ 	const char *temp_dir;
+@@ -265,15 +272,15 @@ PHPAPI int php_open_temporary_fd_ex(const char *dir, const char *pfx, zend_strin
+ def_tmp:
+ 		temp_dir = php_get_temporary_directory();
+ 
+-		if (temp_dir && *temp_dir != '\0' && (!open_basedir_check || !php_check_open_basedir(temp_dir))) {
+-			return php_do_open_temporary_file(temp_dir, pfx, opened_path_p);
++		if (temp_dir && *temp_dir != '\0' && (!(flags & PHP_TMP_FILE_OPEN_BASEDIR_CHECK) || !php_check_open_basedir(temp_dir))) {
++			return php_do_open_temporary_file(temp_dir, pfx, opened_path_p, flags);
+ 		} else {
+ 			return -1;
+ 		}
+ 	}
+ 
+ 	/* Try the directory given as parameter. */
+-	fd = php_do_open_temporary_file(dir, pfx, opened_path_p);
++	fd = php_do_open_temporary_file(dir, pfx, opened_path_p, flags);
+ 	if (fd == -1) {
+ 		/* Use default temporary directory. */
+ 		goto def_tmp;
+@@ -281,6 +288,11 @@ def_tmp:
+ 	return fd;
+ }
+ 
++PHPAPI int php_open_temporary_fd_ex(const char *dir, const char *pfx, zend_string **opened_path_p, zend_bool open_basedir_check)
++{
++	return php_open_temporary_fd_flags(dir, pfx, opened_path_p, open_basedir_check ? PHP_TMP_FILE_OPEN_BASEDIR_CHECK : 0);
++}
++
+ PHPAPI int php_open_temporary_fd(const char *dir, const char *pfx, zend_string **opened_path_p)
+ {
+ 	return php_open_temporary_fd_ex(dir, pfx, opened_path_p, 0);
+@@ -304,6 +316,127 @@ PHPAPI FILE *php_open_temporary_file(const char *dir, const char *pfx, zend_stri
+ }
+ /* }}} */
+ 
++/* Temporary files that a hard exit would otherwise leave behind */
++typedef struct _php_tracked_temporary_file {
++	struct _php_tracked_temporary_file *next;
++#ifdef ZTS
++	struct _php_tracked_temporary_file *process_prev;
++	struct _php_tracked_temporary_file *process_next;
++#endif
++	char path[1];
++} php_tracked_temporary_file;
++
++/* Only the owning thread touches its list, and the hard timeout handler can run in the middle of a change, so each change is a single pointer store */
++ZEND_TLS php_tracked_temporary_file *tracked_temporary_files;
++
++#ifdef ZTS
++/* _exit() ends every thread. Under ZTS only the hard memory limit exits, never from a signal handler, and nothing under the mutex allocates through ZendMM */
++static php_tracked_temporary_file *process_tracked_temporary_files;
++static MUTEX_T process_tracked_temporary_files_mutex;
++#endif
++
++/* The hard timeout handler can run between any two stores, so the compiler must not link a file before filling it, nor free it before unlinking it */
++#if defined(__GNUC__)
++# define TRACKED_TEMPORARY_FILES_BARRIER() __asm__ __volatile__("" ::: "memory")
++#else
++# define TRACKED_TEMPORARY_FILES_BARRIER()
++#endif
++
++/* Must not call emalloc(), which can hit the hard memory limit before the file is tracked */
++static void php_track_temporary_file(const char *path)
++{
++	size_t len = strlen(path);
++	php_tracked_temporary_file *file = pemalloc(XtOffsetOf(php_tracked_temporary_file, path) + len + 1, 1);
++
++	memcpy(file->path, path, len + 1);
++	file->next = tracked_temporary_files;
++	TRACKED_TEMPORARY_FILES_BARRIER();
++	tracked_temporary_files = file;
++#ifdef ZTS
++	file->process_prev = NULL;
++	tsrm_mutex_lock(process_tracked_temporary_files_mutex);
++	file->process_next = process_tracked_temporary_files;
++	if (file->process_next) {
++		file->process_next->process_prev = file;
++	}
++	process_tracked_temporary_files = file;
++	tsrm_mutex_unlock(process_tracked_temporary_files_mutex);
++#endif
++}
++
++PHPAPI void php_untrack_temporary_file(const zend_string *path)
++{
++	php_tracked_temporary_file **link, *file;
++
++	for (link = &tracked_temporary_files; (file = *link); link = &file->next) {
++		if (strcmp(file->path, ZSTR_VAL(path)) == 0) {
++			*link = file->next;
++#ifdef ZTS
++			tsrm_mutex_lock(process_tracked_temporary_files_mutex);
++			if (file->process_prev) {
++				file->process_prev->process_next = file->process_next;
++			} else {
++				process_tracked_temporary_files = file->process_next;
++			}
++			if (file->process_next) {
++				file->process_next->process_prev = file->process_prev;
++			}
++			tsrm_mutex_unlock(process_tracked_temporary_files_mutex);
++#endif
++			TRACKED_TEMPORARY_FILES_BARRIER();
++			pefree(file, 1);
++			break;
++		}
++	}
++}
++
++/* Runs from the hard timeout signal handler, and must not call emalloc() on a hard memory limit */
++static void php_unlink_tracked_temporary_files(void)
++{
++	php_tracked_temporary_file *file;
++
++#ifdef ZTS
++	/* Not released before _exit(), so another thread leaves at most the one file it creates meanwhile */
++	tsrm_mutex_lock(process_tracked_temporary_files_mutex);
++	for (file = process_tracked_temporary_files; file; file = file->process_next) {
++#else
++	for (file = tracked_temporary_files; file; file = file->next) {
++#endif
++		unlink(file->path);
++	}
++}
++
++void php_startup_tracked_temporary_files(void)
++{
++#ifdef ZTS
++	process_tracked_temporary_files_mutex = tsrm_mutex_alloc();
++#endif
++	zend_on_hard_exit = php_unlink_tracked_temporary_files;
++}
++
++void php_shutdown_tracked_temporary_files(void)
++{
++	zend_on_hard_exit = NULL;
++#ifdef ZTS
++	/* Also holds the files that ended threads left tracked */
++	while (process_tracked_temporary_files) {
++		php_tracked_temporary_file *file = process_tracked_temporary_files;
++
++		process_tracked_temporary_files = file->process_next;
++		pefree(file, 1);
++	}
++	tracked_temporary_files = NULL;
++	tsrm_mutex_free(process_tracked_temporary_files_mutex);
++#else
++	while (tracked_temporary_files) {
++		php_tracked_temporary_file *file = tracked_temporary_files;
++
++		tracked_temporary_files = file->next;
++		pefree(file, 1);
++	}
++#endif
++}
++
+ /*
+  * Local variables:
+  * tab-width: 4
+diff --git a/main/php_open_temporary_file.h b/main/php_open_temporary_file.h
+index ae58a85..0968bed 100644
+--- a/main/php_open_temporary_file.h
++++ b/main/php_open_temporary_file.h
+@@ -21,11 +21,20 @@
+ #ifndef PHP_OPEN_TEMPORARY_FILE_H
+ #define PHP_OPEN_TEMPORARY_FILE_H
+ 
++#define PHP_TMP_FILE_OPEN_BASEDIR_CHECK (1<<0)
++/* Removes the file on a hard exit until php_untrack_temporary_file() is called */
++#define PHP_TMP_FILE_TRACK (1<<3)
++
+ BEGIN_EXTERN_C()
+ PHPAPI FILE *php_open_temporary_file(const char *dir, const char *pfx, zend_string **opened_path_p);
+ PHPAPI int php_open_temporary_fd_ex(const char *dir, const char *pfx, zend_string **opened_path_p, zend_bool open_basedir_check);
++/* php_open_temporary_fd_ex() with PHP_TMP_FILE_* flags, which it takes only in PHP 7.1 and newer */
++int php_open_temporary_fd_flags(const char *dir, const char *pfx, zend_string **opened_path_p, uint32_t flags);
+ PHPAPI int php_open_temporary_fd(const char *dir, const char *pfx, zend_string **opened_path_p);
+ PHPAPI const char *php_get_temporary_directory(void);
++PHPAPI void php_untrack_temporary_file(const zend_string *path);
++void php_startup_tracked_temporary_files(void);
++void php_shutdown_tracked_temporary_files(void);
+ END_EXTERN_C()
+ 
+ #endif /* PHP_OPEN_TEMPORARY_FILE_H */
+diff --git a/main/rfc1867.c b/main/rfc1867.c
+index 6b30fda..e5e9002 100644
+--- a/main/rfc1867.c
++++ b/main/rfc1867.c
+@@ -201,6 +201,7 @@ static int unlink_filename(zval *el) /* {{{ */
+ 
+ static void free_filename(zval *el) {
+ 	zend_string *filename = Z_STR_P(el);
++	php_untrack_temporary_file(filename);
+ 	zend_string_release(filename);
+ }
+ 
+@@ -1052,7 +1053,7 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler) /* {{{ */
+ 				/* in non-debug mode we have no problem with 0-length files */
+ 				{
+ #endif
+-					fd = php_open_temporary_fd_ex(PG(upload_tmp_dir), "php", &temp_filename, 1);
++					fd = php_open_temporary_fd_flags(PG(upload_tmp_dir), "php", &temp_filename, PHP_TMP_FILE_OPEN_BASEDIR_CHECK | PHP_TMP_FILE_TRACK);
+ 					upload_cnt--;
+ 					if (fd == -1) {
+ 						sapi_module.sapi_error(E_WARNING, "File upload error - unable to create a temporary file");
+@@ -1146,6 +1147,7 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler) /* {{{ */
+ 				if (temp_filename) {
+ 					if (cancel_upload != UPLOAD_ERROR_E) { /* file creation failed */
+ 						unlink(ZSTR_VAL(temp_filename));
++						php_untrack_temporary_file(temp_filename);
+ 					}
+ 					zend_string_release(temp_filename);
+ 				}
+diff --git a/main/streams/plain_wrapper.c b/main/streams/plain_wrapper.c
+index 8c6c65b..242f5c7 100644
+--- a/main/streams/plain_wrapper.c
++++ b/main/streams/plain_wrapper.c
+@@ -208,7 +208,7 @@ PHPAPI php_stream *_php_stream_fopen_temporary_file(const char *dir, const char
+ 	zend_string *opened_path = NULL;
+ 	int fd;
+ 
+-	fd = php_open_temporary_fd(dir, pfx, &opened_path);
++	fd = php_open_temporary_fd_flags(dir, pfx, &opened_path, PHP_TMP_FILE_TRACK);
+ 	if (fd != -1)	{
+ 		php_stream *stream;
+ 
+@@ -472,6 +472,7 @@ static int php_stdiop_close(php_stream *stream, int close_handle)
+ 		}
+ 		if (data->temp_name) {
+ 			unlink(ZSTR_VAL(data->temp_name));
++			php_untrack_temporary_file(data->temp_name);
+ 			/* temporary streams are never persistent */
+ 			zend_string_release(data->temp_name);
+ 			data->temp_name = NULL;
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+new file mode 100644
+index 0000000..7c00fc5
+--- /dev/null
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+@@ -0,0 +1,87 @@
++--TEST--
++FPM: GHSA-626f-5vcj-8h2p - the buffered request body is removed when the client aborts during request startup
++--SKIPIF--
++<?php include "skipif.inc"; ?>
++--FILE--
++<?php
++
++require_once "tester.inc";
++
++function record(int $type, string $content): string
++{
++    return pack('CCnnCC', 1, $type, 1, strlen($content), 0, 0) . $content;
++}
++
++function params(array $params): string
++{
++    $encoded = '';
++    $encodeLength = static fn(int $length): string => $length < 128
++        ? chr($length)
++        : pack('N', $length | 0x80000000);
++    foreach ($params as $name => $value) {
++        $encoded .= $encodeLength(strlen($name)) . $encodeLength(strlen($value)) . $name . $value;
++    }
++    return $encoded;
++}
++
++$uploadDir = sys_get_temp_dir() . '/fpm-ghsa-626f-5vcj-8h2p-urlencoded';
++@mkdir($uploadDir);
++
++$cfg = <<<CFG
++[global]
++error_log = {{FILE:LOG}}
++[unconfined]
++listen = {{ADDR}}
++pm = static
++pm.max_children = 1
++php_admin_value[upload_tmp_dir] = $uploadDir
++php_admin_flag[display_errors] = Off
++php_admin_flag[log_errors] = On
++CFG;
++
++$tester = new FPM\Tester($cfg, '<?php echo "script ran\n";');
++$script = $tester->makeSourceFile();
++$tester->start();
++$tester->expectLogStartNotices();
++
++/* A body over 16 KiB is buffered to a temporary file, and each field nested too
++ * deep logs a warning whose write to the closed connection aborts startup */
++$body = str_repeat('a' . str_repeat('[]', 65) . '=1&', 1000);
++
++$request = record(1, pack('nCxxxxx', 1, 0)) . record(4, params([
++    'GATEWAY_INTERFACE' => 'FastCGI/1.0',
++    'REQUEST_METHOD' => 'POST',
++    'SCRIPT_FILENAME' => $script,
++    'SERVER_PROTOCOL' => 'HTTP/1.1',
++    'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
++    'CONTENT_LENGTH' => (string) strlen($body),
++])) . record(4, '');
++foreach (str_split($body, 65535) as $chunk) {
++    $request .= record(5, $chunk);
++}
++$request .= record(5, '');
++
++[$host, $port] = explode(':', $tester->getAddr());
++$socket = fsockopen($host, (int) $port);
++fwrite($socket, $request);
++fclose($socket);
++
++$tester->expectLogPattern('/child \d+ exited with code \d+/', timeoutSeconds: 5);
++var_dump(glob($uploadDir . '/*'));
++
++$tester->terminate();
++$tester->close();
++?>
++--EXPECT--
++array(0) {
++}
++--CLEAN--
++<?php
++require_once "tester.inc";
++FPM\Tester::clean();
++$uploadDir = sys_get_temp_dir() . '/fpm-ghsa-626f-5vcj-8h2p-urlencoded';
++foreach (glob($uploadDir . '/*') as $file) {
++    unlink($file);
++}
++@rmdir($uploadDir);
++?>
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+new file mode 100644
+index 0000000..193c7aa
+--- /dev/null
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+@@ -0,0 +1,89 @@
++--TEST--
++FPM: GHSA-626f-5vcj-8h2p - uploaded files are removed when the client aborts during request startup
++--SKIPIF--
++<?php include "skipif.inc"; ?>
++--FILE--
++<?php
++
++require_once "tester.inc";
++
++function record(int $type, string $content): string
++{
++    return pack('CCnnCC', 1, $type, 1, strlen($content), 0, 0) . $content;
++}
++
++function params(array $params): string
++{
++    $encoded = '';
++    $encodeLength = static fn(int $length): string => $length < 128
++        ? chr($length)
++        : pack('N', $length | 0x80000000);
++    foreach ($params as $name => $value) {
++        $encoded .= $encodeLength(strlen($name)) . $encodeLength(strlen($value)) . $name . $value;
++    }
++    return $encoded;
++}
++
++$uploadDir = sys_get_temp_dir() . '/fpm-ghsa-626f-5vcj-8h2p';
++@mkdir($uploadDir);
++
++$cfg = <<<CFG
++[global]
++error_log = {{FILE:LOG}}
++[unconfined]
++listen = {{ADDR}}
++pm = static
++pm.max_children = 1
++php_admin_value[upload_tmp_dir] = $uploadDir
++php_admin_flag[display_errors] = Off
++php_admin_flag[log_errors] = On
++CFG;
++
++$tester = new FPM\Tester($cfg, '<?php echo "script ran\n";');
++$script = $tester->makeSourceFile();
++$tester->start();
++$tester->expectLogStartNotices();
++
++/* Each field nested too deep logs a warning to the FastCGI stderr stream while
++ * the body is parsed, and writing it to the closed connection aborts startup */
++$body = "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f.txt\"\r\n\r\nx\r\n";
++$field = "--B\r\nContent-Disposition: form-data; name=\"a" . str_repeat('[]', 65) . "\"\r\n\r\n1\r\n";
++$body .= str_repeat($field, 1000) . "--B--\r\n";
++
++$request = record(1, pack('nCxxxxx', 1, 0)) . record(4, params([
++    'GATEWAY_INTERFACE' => 'FastCGI/1.0',
++    'REQUEST_METHOD' => 'POST',
++    'SCRIPT_FILENAME' => $script,
++    'SERVER_PROTOCOL' => 'HTTP/1.1',
++    'CONTENT_TYPE' => 'multipart/form-data; boundary=B',
++    'CONTENT_LENGTH' => (string) strlen($body),
++])) . record(4, '');
++foreach (str_split($body, 65535) as $chunk) {
++    $request .= record(5, $chunk);
++}
++$request .= record(5, '');
++
++[$host, $port] = explode(':', $tester->getAddr());
++$socket = fsockopen($host, (int) $port);
++fwrite($socket, $request);
++fclose($socket);
++
++$tester->expectLogPattern('/child \d+ exited with code \d+/', timeoutSeconds: 5);
++var_dump(glob($uploadDir . '/*'));
++
++$tester->terminate();
++$tester->close();
++?>
++--EXPECT--
++array(0) {
++}
++--CLEAN--
++<?php
++require_once "tester.inc";
++FPM\Tester::clean();
++$uploadDir = sys_get_temp_dir() . '/fpm-ghsa-626f-5vcj-8h2p';
++foreach (glob($uploadDir . '/*') as $file) {
++    unlink($file);
++}
++@rmdir($uploadDir);
++?>
+diff --git a/tests/basic/GHSA-626f-5vcj-8h2p.phpt b/tests/basic/GHSA-626f-5vcj-8h2p.phpt
+new file mode 100644
+index 0000000..00c8bbb
+--- /dev/null
++++ b/tests/basic/GHSA-626f-5vcj-8h2p.phpt
+@@ -0,0 +1,35 @@
++--TEST--
++GHSA-626f-5vcj-8h2p: uploaded files are removed when the request startup runs out of memory
++--SKIPIF--
++<?php require __DIR__ . "/oom_rfc1867_skipif.inc"; ?>
++--FILE--
++<?php
++require __DIR__ . '/oom_rfc1867.inc';
++
++$dir = sys_get_temp_dir() . '/GHSA-626f-5vcj-8h2p';
++@mkdir($dir);
++
++oom_rfc1867_request(function ($fh) {
++    oom_rfc1867_part($fh,
++        "Content-Disposition: form-data; name=\"file\"; filename=\"file.txt\"\r\nContent-Type: text/plain",
++        'x');
++    fwrite($fh, '--' . OOM_RFC1867_BOUNDARY . "\r\n"
++        . "Content-Disposition: form-data; name=\"f\"\r\n\r\n");
++    oom_rfc1867_fill($fh, 6 * 1024 * 1024, 'x');
++    fwrite($fh, "\r\n");
++}, '8M', ['upload_tmp_dir=' . $dir]);
++
++var_dump(glob($dir . '/*'));
++?>
++--CLEAN--
++<?php
++$dir = sys_get_temp_dir() . '/GHSA-626f-5vcj-8h2p';
++foreach (glob($dir . '/*') as $file) {
++    unlink($file);
++}
++@rmdir($dir);
++?>
++--EXPECTF--
++Fatal error: Allowed memory size of 8388608 bytes exhausted %S(tried to allocate %d bytes) in Unknown on line 0
++array(0) {
++}
+diff --git a/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc
+new file mode 100644
+index 0000000..67ee515
+--- /dev/null
++++ b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc
+@@ -0,0 +1,7 @@
++<?php
++$dir = ini_get('upload_tmp_dir');
++move_uploaded_file($_FILES['moved']['tmp_name'], $dir . '/moved');
++$temp = fopen('php://temp/maxmemory:0', 'w+');
++fwrite($temp, 'x');
++file_put_contents('php://stderr', count(glob($dir . '/*')) . " files before the hard memory limit\n");
++random_bytes(64 * 1024 * 1024);
+diff --git a/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt
+new file mode 100644
+index 0000000..91ececa
+--- /dev/null
++++ b/tests/basic/GHSA-626f-5vcj-8h2p_hard_memory_limit.phpt
+@@ -0,0 +1,39 @@
++--TEST--
++GHSA-626f-5vcj-8h2p: uploaded and temporary files are removed on a hard memory limit, moved ones are kept
++--SKIPIF--
++<?php require __DIR__ . "/oom_rfc1867_skipif.inc"; ?>
++--FILE--
++<?php
++require __DIR__ . '/oom_rfc1867.inc';
++
++$dir = sys_get_temp_dir() . '/GHSA-626f-5vcj-8h2p_hard_memory_limit';
++@mkdir($dir);
++
++oom_rfc1867_request(function ($fh) {
++    foreach (['moved', 'removed'] as $name) {
++        oom_rfc1867_part($fh,
++            "Content-Disposition: form-data; name=\"$name\"; filename=\"$name.txt\"\r\nContent-Type: text/plain",
++            'x');
++    }
++}, '8M', [
++    'upload_tmp_dir=' . $dir,
++    'sys_temp_dir=' . $dir,
++], __DIR__ . '/GHSA-626f-5vcj-8h2p_hard_memory_limit.inc');
++
++var_dump(glob($dir . '/*'));
++?>
++--CLEAN--
++<?php
++$dir = sys_get_temp_dir() . '/GHSA-626f-5vcj-8h2p_hard_memory_limit';
++foreach (glob($dir . '/*') as $file) {
++    unlink($file);
++}
++@rmdir($dir);
++?>
++--EXPECTF--
++stderr: 3 files before the hard memory limit
++Hard memory limit of 16777216 bytes exhausted %S(tried to allocate %d bytes) in %s on line %d
++array(1) {
++  [0]=>
++  string(%d) "%s/moved"
++}

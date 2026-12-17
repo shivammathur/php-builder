@@ -1,0 +1,208 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:57:41 +0100
+Subject: fix new tests for 7.3 and older (no typed properties,
+ no arrow functions, no ??=)
+
+(cherry picked from commit a70eaa7a218622616f4ca45b2806c5c6605f2569)
+(cherry picked from commit 4af324cfaa94bd750ba2d12eb20252d8d29bcc1f)
+(cherry picked from commit 2c7d82f7f78279ad305bcade02b13fb9f85aa5fc)
+(cherry picked from commit 00392e071e5b993e39ce017f2b64879b46cb631f)
+---
+ .../general_functions/ghsa-wxf2-5vpc-9r32.inc      |  2 +-
+ sapi/apache2handler/tests/response.inc             | 16 ++++++++--------
+ sapi/apache2handler/tests/tester.inc               | 22 +++++++++++-----------
+ ...hsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt |  4 +++-
+ .../tests/ghsa-626f-5vcj-8h2p-client-abort.phpt    |  4 +++-
+ 5 files changed, 26 insertions(+), 22 deletions(-)
+
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
+index 8b02a48..e58f91a 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
+@@ -20,6 +20,6 @@ function ghsa_wxf2_run(callable $exec): void
+         $escaped = escapeshellcmd($input);
+         echo bin2hex($input), " -> ", bin2hex($escaped), "\n";
+         $out = (string) $exec("printf '[%s]' " . $escaped);
+-        echo "  args: ", preg_replace_callback('/\[([^]]*)\]/', fn($m) => '[' . bin2hex($m[1]) . ']', $out), "\n";
++        echo "  args: ", preg_replace_callback('/\[([^]]*)\]/', function ($m) { return '[' . bin2hex($m[1]) . ']'; }, $out), "\n";
+     }
+ }
+diff --git a/sapi/apache2handler/tests/response.inc b/sapi/apache2handler/tests/response.inc
+index 650b513..b6b31d5 100644
+--- a/sapi/apache2handler/tests/response.inc
++++ b/sapi/apache2handler/tests/response.inc
+@@ -10,44 +10,44 @@ class Response
+      * Tester instance
+      * @var Tester
+      */
+-    private Tester $tester;
++    private $tester;
+ 
+     /**
+      * @var string|null
+      */
+-    private ?string $rawData;
++    private $rawData;
+ 
+     /**
+      * Data received after this response
+      *
+      * @var string
+      */
+-    private string $remainingData = '';
++    private $remainingData = '';
+ 
+     /**
+      * @var int|null
+      */
+-    private ?int $status = null;
++    private $status = null;
+ 
+     /**
+      * @var array
+      */
+-    private array $headers = [];
++    private $headers = [];
+ 
+     /**
+      * @var string
+      */
+-    private string $body = '';
++    private $body = '';
+ 
+     /**
+      * @var bool
+      */
+-    private bool $valid = false;
++    private $valid = false;
+ 
+     /**
+      * @var bool
+      */
+-    private bool $expectInvalid;
++    private $expectInvalid;
+ 
+     /**
+      * @param Tester      $tester
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index d2ad88e..f025ea7 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -56,7 +56,7 @@ class Tester
+     /**
+      * @var array
+      */
+-    static private array $supportedFiles = [
++    static private $supportedFiles = [
+         self::FILE_EXT_CONF,
+         self::FILE_EXT_INI,
+         self::FILE_EXT_LOG_ERR,
+@@ -66,14 +66,14 @@ class Tester
+     /**
+      * @var bool
+      */
+-    private bool $debug;
++    private $debug;
+ 
+     /**
+      * Configuration template
+      *
+      * @var string
+      */
+-    private string $configTemplate;
++    private $configTemplate;
+ 
+     /**
+      * The PHP code to execute or files to create in document root
+@@ -85,7 +85,7 @@ class Tester
+     /**
+      * @var string
+      */
+-    private string $fileName;
++    private $fileName;
+ 
+     /**
+      * @var resource
+@@ -95,26 +95,26 @@ class Tester
+     /**
+      * @var int|null
+      */
+-    private ?int $port = null;
++    private $port = null;
+ 
+     /**
+      * @var string|null
+      */
+-    private ?string $error = null;
++    private $error = null;
+ 
+     /**
+      * Position of the first error log line that has not been read yet
+      *
+      * @var int
+      */
+-    private int $logPosition = 0;
++    private $logPosition = 0;
+ 
+     /**
+      * Error log lines that have been read but not checked yet
+      *
+      * @var string[]
+      */
+-    private array $logLines = [];
++    private $logLines = [];
+ 
+     /**
+      * Clean all the created files up
+@@ -545,14 +545,14 @@ class Tester
+             return $this->createResponse(null, true);
+         }
+ 
+-        $method ??= is_null($body) ? 'GET' : 'POST';
+-        $uri    ??= '/' . self::DEFAULT_SCRIPT;
++        $method = $method ?? (is_null($body) ? 'GET' : 'POST');
++        $uri    = $uri ?? '/' . self::DEFAULT_SCRIPT;
+         if ($query !== '') {
+             $uri .= '?' . $query;
+         }
+         $headers = array_merge(['Host' => 'localhost', 'Connection' => 'close'], $headers);
+         if ( ! is_null($body) && ! isset($headers['Transfer-Encoding'])) {
+-            $headers['Content-Length'] ??= strlen($body);
++            $headers['Content-Length'] = $headers['Content-Length'] ?? strlen($body);
+         }
+ 
+         $data = "$method $uri HTTP/1.1\r\n";
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+index 11edb2f..664376d 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+@@ -15,9 +15,11 @@ function record(int $type, string $content): string
+ function params(array $params): string
+ {
+     $encoded = '';
+-    $encodeLength = static fn(int $length): string => $length < 128
++    $encodeLength = static function (int $length): string {
++        return $length < 128
+         ? chr($length)
+         : pack('N', $length | 0x80000000);
++    };
+     foreach ($params as $name => $value) {
+         $encoded .= $encodeLength(strlen($name)) . $encodeLength(strlen($value)) . $name . $value;
+     }
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+index dd90c63..c3afb30 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+@@ -15,9 +15,11 @@ function record(int $type, string $content): string
+ function params(array $params): string
+ {
+     $encoded = '';
+-    $encodeLength = static fn(int $length): string => $length < 128
++    $encodeLength = static function (int $length): string {
++        return $length < 128
+         ? chr($length)
+         : pack('N', $length | 0x80000000);
++    };
+     foreach ($params as $name => $value) {
+         $encoded .= $encodeLength(strlen($name)) . $encodeLength(strlen($value)) . $name . $value;
+     }

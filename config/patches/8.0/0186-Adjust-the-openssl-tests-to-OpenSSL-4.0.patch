@@ -1,0 +1,72 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 13 Dec 2026 08:35:51 +0100
+Subject: Adjust the openssl tests to OpenSSL 4.0
+
+OpenSSL 4.0 prints serial numbers in decimal and "Full Name:" in the CRL
+distribution points. Backport of the test changes in upstream 6aca6e30bb4.
+---
+ ext/openssl/tests/bug28382.phpt                      |  8 +++++++-
+ .../tests/openssl_x509_parse_basic_openssl32.phpt    | 20 ++++++++++++++++++--
+ 2 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/ext/openssl/tests/bug28382.phpt b/ext/openssl/tests/bug28382.phpt
+index 00765ba..ccd6ae4 100644
+--- a/ext/openssl/tests/bug28382.phpt
++++ b/ext/openssl/tests/bug28382.phpt
+@@ -8,6 +8,12 @@ if (!extension_loaded("openssl")) die("skip");
+ <?php
+ $cert = file_get_contents(__DIR__ . "/bug28382cert.txt");
+ $ext = openssl_x509_parse($cert);
++
++if (OPENSSL_VERSION_NUMBER >= 0x40000000) {
++    $extensions = &$ext['extensions'];
++    $extensions['crlDistributionPoints'] = preg_replace('/^Full Name:\R\s*/', '', trim($extensions['crlDistributionPoints']));
++}
++
+ var_dump($ext['extensions']);
+ /*
+  * The reason for %A at the end of crlDistributionPoints and authorityKeyIdentifier is that
+@@ -32,7 +38,7 @@ array(11) {
+   string(59) "B0:A7:FF:F9:41:15:DE:23:39:BD:DD:31:0F:97:A0:B2:A2:74:E0:FC"
+   ["authorityKeyIdentifier"]=>
+   string(%d) "DirName:/C=RO/ST=Romania/L=Craiova/O=Sergiu/OU=Sergiu SRL/CN=Sergiu CA/emailAddress=n_sergiu@hotmail.com
+-serial:00%A"
++serial:%A"
+   ["keyUsage"]=>
+   string(71) "Digital Signature, Non Repudiation, Key Encipherment, Data Encipherment"
+   ["nsBaseUrl"]=>
+diff --git a/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt b/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt
+index 515f438..cdef4f9 100644
+--- a/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt
++++ b/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt
+@@ -7,12 +7,28 @@ if (OPENSSL_VERSION_NUMBER < 0x30200000) die('skip For OpenSSL >= 3.2');
+ ?>
+ --FILE--
+ <?php
++function normalize_openssl4_x509_parse_output(array $cert): array {
++    if (OPENSSL_VERSION_NUMBER < 0x40000000 || !isset($cert['serialNumberHex'], $cert['extensions']['authorityKeyIdentifier'])) {
++        return $cert;
++    }
++
++    $serial = strtoupper($cert['serialNumberHex']);
++    if (strlen($serial) % 2) {
++        $serial = '0' . $serial;
++    }
++    $serial = implode(':', str_split($serial, 2));
++    $cert['extensions']['authorityKeyIdentifier'] = preg_replace('/^serial:\d+$/m', 'serial:' . $serial, $cert['extensions']['authorityKeyIdentifier']);
++
++    return $cert;
++}
++
+ $cert = "file://" . __DIR__ . "/cert.crt";
+ 
+ $parsedCert = openssl_x509_parse($cert);
+-var_dump($parsedCert === openssl_x509_parse(openssl_x509_read($cert)));
++$parsedCert = normalize_openssl4_x509_parse_output($parsedCert);
++var_dump($parsedCert === normalize_openssl4_x509_parse_output(openssl_x509_parse(openssl_x509_read($cert))));
+ var_dump($parsedCert);
+-var_dump(openssl_x509_parse($cert, false));
++var_dump(normalize_openssl4_x509_parse_output(openssl_x509_parse($cert, false)));
+ ?>
+ --EXPECTF--
+ bool(true)

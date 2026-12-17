@@ -1,0 +1,33 @@
+From: Ilija Tovilo <ilija.tovilo@me.com>
+Date: Wed, 25 Nov 2026 18:06:26 +0100
+Subject: Fix race in ghsa-r6x9-5r99-36j7 tests
+
+Closing the connection makes mysqli send a COM_QUIT packet, but we don't wait
+for it in $process->terminate() unless $wait is set to true. Avoid by not
+closing the connection, as otherwise the test expectation changes.
+
+Closes GH-25747
+
+(cherry picked from commit 42f792f4f0f7e2b1e8f080e18074e9445378300b)
+(cherry picked from commit ed94e657d5ec073b15985b4f7174472f685b624e)
+(cherry picked from commit b65ffb7fc35be12602dcdfb1297995ed847f557c)
+(cherry picked from commit a5375249b02899794c8ab1adbadd02cd6a6ce4ca)
+(cherry picked from commit 182ca7957eeabe5154de3c8d3bde9aa24cfa8b7f)
+(cherry picked from commit 6af4a31e125ae60b3da7b3ced5b23d17e62f2ed8)
+---
+ ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
+index 4c8d07c..f281937 100644
+--- a/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
++++ b/ext/mysqli/tests/ghsa-h35g-vwh6-m678-def.phpt
+@@ -27,8 +27,6 @@ if ($result) {
+     var_dump(get_object_vars($all_fields[0])["def"]);
+ }
+ 
+-$conn->close();
+-
+ $process->terminate();
+ 
+ print "done!";

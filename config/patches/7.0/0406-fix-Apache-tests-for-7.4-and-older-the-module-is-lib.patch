@@ -1,0 +1,35 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 18:37:45 +0100
+Subject: fix Apache tests for 7.4 and older (the module is libphp7.so and
+ php7_module)
+
+(cherry picked from commit 9d6d3a76736d851a0748fdd924fe0b2b9b9d479d)
+(cherry picked from commit ef9428f0de002289184154afd76ac69ffa0383fc)
+(cherry picked from commit f8fe961d94a631a252e343cab4f5d122da5c36be)
+(cherry picked from commit 6c52b6a6184842a93b8662b3a6b4f77d25ed3cfa)
+---
+ sapi/apache2handler/tests/tester.inc | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index 569919e..511ad54 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -203,7 +203,7 @@ class Tester
+             return is_file($modulePath) ? $modulePath : false;
+         }
+ 
+-        foreach (['/libs/libphp.so', '/.libs/libphp.so'] as $relativePath) {
++        foreach (['/libs/libphp7.so', '/.libs/libphp7.so'] as $relativePath) {
+             $modulePath = self::getBuildDir() . $relativePath;
+             if (is_file($modulePath)) {
+                 return $modulePath;
+@@ -690,7 +690,7 @@ class Tester
+         foreach (array_merge(['mpm_' . $mpm], self::REQUIRED_MODULES) as $name) {
+             $config[] = $this->getLoadModule($name);
+         }
+-        $config[] = 'LoadModule php_module "' . self::findModule() . '"';
++        $config[] = 'LoadModule php7_module "' . self::findModule() . '"';
+         $config[] = 'PHPINIDir "' . $this->getFile(self::FILE_EXT_INI) . '"';
+         $config[] = 'StartServers 1';
+         if ($mpm === 'prefork') {

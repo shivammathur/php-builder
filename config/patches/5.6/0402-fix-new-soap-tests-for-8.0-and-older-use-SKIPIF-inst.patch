@@ -1,0 +1,53 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 22 Nov 2026 14:44:57 +0100
+Subject: fix new soap tests for 8.0 and older (use SKIPIF instead of
+ --EXTENSIONS--)
+
+---
+ ext/soap/tests/dtd_named_like_root_wsdl_import.phpt | 4 ++--
+ ext/soap/tests/gh25628.phpt                         | 4 ++--
+ ext/soap/tests/typemap014.phpt                      | 4 ++--
+ 3 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt b/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt
+index 898efae..62a77dc 100644
+--- a/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt
++++ b/ext/soap/tests/dtd_named_like_root_wsdl_import.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP: DOCTYPE named like the schema root element is not taken for it in a WSDL import
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/gh25628.phpt b/ext/soap/tests/gh25628.phpt
+index a08da39..87568fa 100644
+--- a/ext/soap/tests/gh25628.phpt
++++ b/ext/soap/tests/gh25628.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ GH-25628 (SOAP fails to import a schema with a DOCTYPE named schema, such as XMLDSIG)
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/typemap014.phpt b/ext/soap/tests/typemap014.phpt
+index 3c6de82..206c500 100644
+--- a/ext/soap/tests/typemap014.phpt
++++ b/ext/soap/tests/typemap014.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ SOAP typemap 14: to_xml() output with a DOCTYPE or processing instruction before the root
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ $request = <<<XML

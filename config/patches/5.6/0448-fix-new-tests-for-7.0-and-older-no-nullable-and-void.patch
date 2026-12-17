@@ -1,0 +1,301 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:05:26 +0100
+Subject: fix new tests for 7.0 and older (no nullable and void types,
+ no short list syntax, getenv() needs an argument)
+
+(cherry picked from commit 5136098f79fe79027dd214c377ace9842ff6b994)
+---
+ ext/mysqli/tests/fake_server.inc                       |  8 ++++----
+ ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt             |  2 +-
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt      |  2 +-
+ .../general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt     |  2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32.inc    |  2 +-
+ sapi/apache2handler/tests/response.inc                 | 10 +++++-----
+ sapi/apache2handler/tests/tester.inc                   | 18 +++++++++---------
+ .../ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt   |  2 +-
+ sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt   |  2 +-
+ tests/basic/oom_rfc1867.inc                            |  6 +++---
+ 10 files changed, 27 insertions(+), 27 deletions(-)
+
+diff --git a/ext/mysqli/tests/fake_server.inc b/ext/mysqli/tests/fake_server.inc
+index 35c7ef5..f5bfe9a 100644
+--- a/ext/mysqli/tests/fake_server.inc
++++ b/ext/mysqli/tests/fake_server.inc
+@@ -1361,7 +1361,7 @@ function my_mysqli_raw_packet(string $payload, int $packet_number): string
+     return substr(pack('V', strlen($payload)), 0, 3) . chr($packet_number) . $payload;
+ }
+ 
+-function my_mysqli_test_greet_scramble_over_read(my_mysqli_fake_server_conn $conn): void
++function my_mysqli_test_greet_scramble_over_read(my_mysqli_fake_server_conn $conn)
+ {
+     // 2048 bytes (the greeting buffer size): only 1 byte is left for the 12 bytes of the second scramble part
+     $payload = "\x0a" . str_repeat('x', 2014) . "\0"
+@@ -1372,7 +1372,7 @@ function my_mysqli_test_greet_scramble_over_read(my_mysqli_fake_server_conn $con
+     $conn->read();
+ }
+ 
+-function my_mysqli_test_rset_field_fixed_block_over_read(my_mysqli_fake_server_conn $conn): void
++function my_mysqli_test_rset_field_fixed_block_over_read(my_mysqli_fake_server_conn $conn)
+ {
+     // 4096 bytes: the fixed-length block after org_name is 1 byte short
+     $name = str_repeat('n', 4069);
+@@ -1389,7 +1389,7 @@ function my_mysqli_test_rset_field_fixed_block_over_read(my_mysqli_fake_server_c
+     $conn->read();
+ }
+ 
+-function my_mysqli_test_rset_field_no_fixed_block(my_mysqli_fake_server_conn $conn): void
++function my_mysqli_test_rset_field_no_fixed_block(my_mysqli_fake_server_conn $conn)
+ {
+     // 4096 bytes: the six strings fill the packet, there is nothing left for the length byte
+     $catalog = str_repeat('c', 4088);
+@@ -1405,7 +1405,7 @@ function my_mysqli_test_rset_field_no_fixed_block(my_mysqli_fake_server_conn $co
+     $conn->read();
+ }
+ 
+-function my_mysqli_test_ok_message_at_packet_end(my_mysqli_fake_server_conn $conn): void
++function my_mysqli_test_ok_message_at_packet_end(my_mysqli_fake_server_conn $conn)
+ {
+     // 4096 bytes: the message ends at the last byte of the packet, without a NUL byte
+     $payload = "\x00\x00\x00\x02\x00\x00\x00" . "\xfc" . pack('v', 4086) . str_repeat('i', 4086);
+diff --git a/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt b/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
+index 266963a..7faefa1 100644
+--- a/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
++++ b/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
+@@ -16,7 +16,7 @@ mkdir($savePath . '/sess_x', 0777, true);
+ touch($savePath . '/sess_existing');
+ session_save_path($savePath);
+ 
+-function probe(string $id): void {
++function probe(string $id) {
+     session_id($id);
+     var_dump(session_start(), session_id() === $id);
+     session_destroy();
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+index 2727c13..064d90c 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+@@ -8,7 +8,7 @@ if (!extension_loaded('soap')) die('skip soap extension not available');
+ soap.wsdl_cache_enabled=0
+ --FILE--
+ <?php
+-function server(int $n): void
++function server(int $n)
+ {
+     $groups = '';
+     for ($i = 1; $i <= $n; $i++) {
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+index 07dc7d8..cc92c89 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+@@ -10,7 +10,7 @@ if (escapeshellcmd("\x81\x7f") !== "\x81\x7f") die('skip libc validates GBK trai
+ ?>
+ --FILE--
+ <?php
+-function run(string $locale, string $cmd): void
++function run(string $locale, string $cmd)
+ {
+     $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     echo bin2hex(stream_get_contents($pipes[1])), "\n";
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
+index e58f91a..dd98d04 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32.inc
+@@ -14,7 +14,7 @@ function ghsa_wxf2_inputs(): array
+ }
+ 
+ /* Print the escaped command and each argument the shell passed to printf */
+-function ghsa_wxf2_run(callable $exec): void
++function ghsa_wxf2_run(callable $exec)
+ {
+     foreach (ghsa_wxf2_inputs() as $input) {
+         $escaped = escapeshellcmd($input);
+diff --git a/sapi/apache2handler/tests/response.inc b/sapi/apache2handler/tests/response.inc
+index b6b31d5..4f5ccbc 100644
+--- a/sapi/apache2handler/tests/response.inc
++++ b/sapi/apache2handler/tests/response.inc
+@@ -176,7 +176,7 @@ class Response
+      *
+      * @return int|null
+      */
+-    public function getStatus(): ?int
++    public function getStatus()
+     {
+         return $this->status;
+     }
+@@ -188,7 +188,7 @@ class Response
+      *
+      * @return string|null
+      */
+-    public function getHeader(string $name): ?string
++    public function getHeader(string $name)
+     {
+         return $this->headers[strtolower($name)] ?? null;
+     }
+@@ -198,7 +198,7 @@ class Response
+      *
+      * @return string|null
+      */
+-    public function getBody(): ?string
++    public function getBody()
+     {
+         return $this->checkIfValid() ? $this->body : null;
+     }
+@@ -232,7 +232,7 @@ class Response
+     /**
+      * Debug response output
+      */
+-    public function debugOutput(): void
++    public function debugOutput()
+     {
+         echo ">>> Response\n";
+         echo "---------------------------------------\n";
+@@ -276,7 +276,7 @@ class Response
+      *
+      * @param bool $noBody
+      */
+-    private function processData(bool $noBody): void
++    private function processData(bool $noBody)
+     {
+         if (is_null($this->rawData) || strpos($this->rawData, self::HEADER_SEPARATOR) === false) {
+             return;
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index f1ca5da..569919e 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -220,7 +220,7 @@ class Tester
+      *
+      * @return string|null
+      */
+-    static private function queryApxs(string $name): ?string
++    static private function queryApxs(string $name)
+     {
+         static $apxs = null;
+ 
+@@ -322,7 +322,7 @@ class Tester
+      *
+      * @return string|null
+      */
+-    static private function getSharedModule(string $name): ?string
++    static private function getSharedModule(string $name)
+     {
+         $path = self::findModuleDir() . '/mod_' . $name . '.so';
+ 
+@@ -346,7 +346,7 @@ class Tester
+      *
+      * @return string|null
+      */
+-    static private function getMpm(): ?string
++    static private function getMpm()
+     {
+         $staticMpms = array_intersect(['prefork', 'worker', 'event'], self::getStaticModules());
+         if ($staticMpms) {
+@@ -366,7 +366,7 @@ class Tester
+      *
+      * @return string|null List for LD_PRELOAD or null if a runtime is not available.
+      */
+-    static private function getPreload(): ?string
++    static private function getPreload()
+     {
+         static $preload = false;
+ 
+@@ -475,7 +475,7 @@ class Tester
+     public function start(
+         array $extraArgs = [],
+         array $iniEntries = [],
+-        ?array $envVars = null
++        $envVars = null
+     ) {
+         $this->makeSourceFiles();
+         $this->createIni($iniEntries);
+@@ -495,7 +495,7 @@ class Tester
+         $this->trace('Starting the server using command:', $cmd, true);
+ 
+         if ($envVars === null) {
+-            $envVars = getenv();
++            $envVars = $_ENV;
+         }
+         // Use only the created php.ini
+         $envVars['PHP_INI_SCAN_DIR'] = '';
+@@ -857,7 +857,7 @@ class Tester
+     /**
+      * Create the source code files in the document root.
+      */
+-    private function makeSourceFiles(): void
++    private function makeSourceFiles()
+     {
+         $files = is_array($this->code) ? $this->code : [self::DEFAULT_SCRIPT => $this->code];
+         foreach ($files as $name => $content) {
+@@ -911,7 +911,7 @@ class Tester
+     /**
+      * Print all logs.
+      */
+-    public function printLogs(): void
++    public function printLogs()
+     {
+         $logFile = $this->getFile(self::FILE_EXT_LOG_ERR);
+         if (is_file($logFile)) {
+@@ -1011,7 +1011,7 @@ class Tester
+         string $title,
+         $message = null,
+         bool $isCommand = false
+-    ): void {
++    ) {
+         if ($this->debug) {
+             echo "\n";
+             echo ">>> $title\n";
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+index db8fc8b..9629eed 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort-urlencoded.phpt
+@@ -63,7 +63,7 @@ foreach (str_split($body, 65535) as $chunk) {
+ }
+ $request .= record(5, '');
+ 
+-[$host, $port] = explode(':', $tester->getAddr());
++list($host, $port) = explode(':', $tester->getAddr());
+ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+diff --git a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+index 9914e4a..c615049 100644
+--- a/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
++++ b/sapi/fpm/tests/ghsa-626f-5vcj-8h2p-client-abort.phpt
+@@ -65,7 +65,7 @@ foreach (str_split($body, 65535) as $chunk) {
+ }
+ $request .= record(5, '');
+ 
+-[$host, $port] = explode(':', $tester->getAddr());
++list($host, $port) = explode(':', $tester->getAddr());
+ $socket = fsockopen($host, (int) $port);
+ fwrite($socket, $request);
+ fclose($socket);
+diff --git a/tests/basic/oom_rfc1867.inc b/tests/basic/oom_rfc1867.inc
+index f187dd6..8ba1957 100644
+--- a/tests/basic/oom_rfc1867.inc
++++ b/tests/basic/oom_rfc1867.inc
+@@ -8,14 +8,14 @@
+ 
+ const OOM_RFC1867_BOUNDARY = '---------------------------12345';
+ 
+-function oom_rfc1867_part($fh, string $headers, string $body): void
++function oom_rfc1867_part($fh, string $headers, string $body)
+ {
+     fwrite($fh, '--' . OOM_RFC1867_BOUNDARY . "\r\n" . $headers . "\r\n\r\n" . $body . "\r\n");
+ }
+ 
+ /* Writes $bytes bytes of $char, a chunk at a time, so the test itself doesn't
+  * need a multi-megabyte string in memory. */
+-function oom_rfc1867_fill($fh, int $bytes, string $char = 'A'): void
++function oom_rfc1867_fill($fh, int $bytes, string $char = 'A')
+ {
+     while ($bytes > 0) {
+         $chunk = min($bytes, 1024 * 1024);
+@@ -29,7 +29,7 @@ function oom_rfc1867_fill($fh, int $bytes, string $char = 'A'): void
+  *
+  * $extraIni is passed as additional -d options, for the paths that only run
+  * with a given extension configured (mbstring translation, upload progress). */
+-function oom_rfc1867_request(callable $writeBody, string $memoryLimit = '8M', array $extraIni = [], ?string $target = null): void
++function oom_rfc1867_request(callable $writeBody, string $memoryLimit = '8M', array $extraIni = [], $target = null)
+ {
+     $bodyFile = tempnam(sys_get_temp_dir(), 'oom_rfc1867');
+     $fh = fopen($bodyFile, 'wb');

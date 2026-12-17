@@ -1,0 +1,375 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:41:44 +0100
+Subject: fix new tests for 8.0 (use SKIPIF instead of --EXTENSIONS--)
+
+(cherry picked from commit 395d91705aa5512f2b4a1da225e9816c1c8eee5c)
+(cherry picked from commit 0ef42fc6b42e6ee3b9ff8abab6dec3cb35954d2a)
+(cherry picked from commit 35c92da2306b7bfb92eaa359687804e27d6b9636)
+(cherry picked from commit c27863699ec14f4af7ed913f8d01fee22ded41ea)
+(cherry picked from commit b2ac6330c9bbbe625cb85bb1238bdbe327eed06e)
+---
+ ext/mysqli/tests/ghsa-2pc2-jj6q-5rph.phpt                           | 3 +--
+ ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt  | 6 ++++--
+ ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt  | 6 ++++--
+ .../tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt | 6 ++++--
+ ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt | 6 ++++--
+ ext/opcache/tests/gh24319_001.phpt                                  | 5 ++---
+ ext/opcache/tests/gh24319_002.phpt                                  | 3 +--
+ ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt                 | 6 +++---
+ ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt                 | 6 +++---
+ ext/pdo_mysql/tests/ghsa-2pc2-jj6q-5rph.phpt                        | 3 +--
+ ext/session/tests/GHSA-8mvj-9vcm-2r68-cookie.phpt                   | 6 +++---
+ ext/session/tests/GHSA-8mvj-9vcm-2r68-destroy.phpt                  | 6 +++---
+ ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt                          | 6 +++---
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt                   | 6 ++++--
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt                             | 6 ++++--
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt                         | 6 ++++--
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt                      | 6 ++++--
+ ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt                             | 6 ++++--
+ ext/soap/tests/schema-selfref-attrgroup.phpt                        | 6 ++++--
+ ext/soap/tests/schema-selfref-group.phpt                            | 6 ++++--
+ sapi/apache2handler/tests/virtual-client-disconnect.phpt            | 6 +++---
+ 21 files changed, 67 insertions(+), 49 deletions(-)
+
+diff --git a/ext/mysqli/tests/ghsa-2pc2-jj6q-5rph.phpt b/ext/mysqli/tests/ghsa-2pc2-jj6q-5rph.phpt
+index 15dfcdd..63fe926 100644
+--- a/ext/mysqli/tests/ghsa-2pc2-jj6q-5rph.phpt
++++ b/ext/mysqli/tests/ghsa-2pc2-jj6q-5rph.phpt
+@@ -1,9 +1,8 @@
+ --TEST--
+ GHSA-2pc2-jj6q-5rph: SQL injection with gb18030 (mysqli_real_escape_string)
+---EXTENSIONS--
+-mysqli
+ --SKIPIF--
+ <?php
++if (!extension_loaded('mysqli')) die('skip mysqli extension not available');
+ require_once 'skipifconnectfailure.inc';
+ require_once 'connect.inc';
+ mysqli_report(MYSQLI_REPORT_OFF);
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt
+index b13d6e6..5329cd9 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-588p-2r25-9crr (Heap over-reads in mysqlnd packet parsers - greet packet second scramble part over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php
++if (!extension_loaded('mysqli')) die('skip mysqli extension not available');
++?>
+ --INI--
+ mysqlnd.net_cmd_buffer_size=4096
+ --FILE--
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
+index b8f4aa7..ed97d19 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-588p-2r25-9crr (Heap over-reads in mysqlnd packet parsers - ok packet message ending at the packet end)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php
++if (!extension_loaded('mysqli')) die('skip mysqli extension not available');
++?>
+ --INI--
+ mysqlnd.net_cmd_buffer_size=4096
+ --FILE--
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt
+index 29f70c6..f3beb51 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-fixed-block-over-read.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-588p-2r25-9crr (Heap over-reads in mysqlnd packet parsers - rset field fixed block over-read)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php
++if (!extension_loaded('mysqli')) die('skip mysqli extension not available');
++?>
+ --INI--
+ mysqlnd.net_cmd_buffer_size=4096
+ --FILE--
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt
+index 7e3289e..d732692 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-rset-field-no-fixed-block.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-588p-2r25-9crr (Heap over-reads in mysqlnd packet parsers - rset field length byte past the packet)
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php
++if (!extension_loaded('mysqli')) die('skip mysqli extension not available');
++?>
+ --INI--
+ mysqlnd.net_cmd_buffer_size=4096
+ --FILE--
+diff --git a/ext/opcache/tests/gh24319_001.phpt b/ext/opcache/tests/gh24319_001.phpt
+index 452210c..c7cc02c 100644
+--- a/ext/opcache/tests/gh24319_001.phpt
++++ b/ext/opcache/tests/gh24319_001.phpt
+@@ -11,11 +11,10 @@ This stress test disables opcache.protect_memory: the test runner normally
+ enables it, but repeated mprotect() calls can dominate this workload and make
+ its watchdog fail on slower systems. The small sequential companion test
+ covers protected shared-memory reads.
+---EXTENSIONS--
+-opcache
+-pcntl
+ --SKIPIF--
+ <?php
++if (!extension_loaded('Zend OPcache')) die('skip opcache extension not available');
++if (!extension_loaded('pcntl')) die('skip pcntl extension not available');
+ if (getenv('SKIP_SLOW_TESTS')) die('skip slow test');
+ if (PHP_OS_FAMILY === 'Windows') die('skip Unix symlinks required');
+ if (!function_exists('stream_socket_pair')) die('skip stream_socket_pair required');
+diff --git a/ext/opcache/tests/gh24319_002.phpt b/ext/opcache/tests/gh24319_002.phpt
+index 70cc0e6..976c157 100644
+--- a/ext/opcache/tests/gh24319_002.phpt
++++ b/ext/opcache/tests/gh24319_002.phpt
+@@ -7,10 +7,9 @@ the final target is recompiled. Script enumeration must distinguish direct
+ entries from aliases using a consistent snapshot. A conversion whose normalized
+ target is the entry itself must not create an alias cycle. Protected shared
+ memory is enabled to ensure that read-side atomic operations do not write.
+---EXTENSIONS--
+-opcache
+ --SKIPIF--
+ <?php
++if (!extension_loaded('Zend OPcache')) die('skip opcache extension not available');
+ if (PHP_OS_FAMILY === 'Windows') die('skip Unix symlinks required');
+ ?>
+ --INI--
+diff --git a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt
+index 5915fbe..fd72a8c 100644
+--- a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt
++++ b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt
+@@ -1,9 +1,9 @@
+ --TEST--
+ GHSA-jh9v-8282-q3w8: PDO Firebird returns uninitialized heap memory when a BLOB is shorter than its announced length (short read)
+---EXTENSIONS--
+-pdo_firebird
+ --SKIPIF--
+-<?php require('skipif.inc'); ?>
++<?php
++if (!extension_loaded('pdo_firebird')) die('skip pdo_firebird extension not available');
++require('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once "payload_server.inc";
+diff --git a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt
+index c09074d..d928f1a 100644
+--- a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt
++++ b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt
+@@ -1,9 +1,9 @@
+ --TEST--
+ GHSA-jh9v-8282-q3w8: PDO Firebird returns uninitialized heap memory when a BLOB is shorter than its announced length (failed read)
+---EXTENSIONS--
+-pdo_firebird
+ --SKIPIF--
+-<?php require('skipif.inc'); ?>
++<?php
++if (!extension_loaded('pdo_firebird')) die('skip pdo_firebird extension not available');
++require('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once "payload_server.inc";
+diff --git a/ext/pdo_mysql/tests/ghsa-2pc2-jj6q-5rph.phpt b/ext/pdo_mysql/tests/ghsa-2pc2-jj6q-5rph.phpt
+index b833f0f..c4711ac 100644
+--- a/ext/pdo_mysql/tests/ghsa-2pc2-jj6q-5rph.phpt
++++ b/ext/pdo_mysql/tests/ghsa-2pc2-jj6q-5rph.phpt
+@@ -1,9 +1,8 @@
+ --TEST--
+ GHSA-2pc2-jj6q-5rph: SQL injection with gb18030 (PDO::quote and emulated prepares)
+---EXTENSIONS--
+-pdo_mysql
+ --SKIPIF--
+ <?php
++if (!extension_loaded('pdo_mysql')) die('skip pdo_mysql extension not available');
+ require_once __DIR__ . '/mysql_pdo_test.inc';
+ MySQLPDOTest::skip();
+ try {
+diff --git a/ext/session/tests/GHSA-8mvj-9vcm-2r68-cookie.phpt b/ext/session/tests/GHSA-8mvj-9vcm-2r68-cookie.phpt
+index 97fed22..b283e61 100644
+--- a/ext/session/tests/GHSA-8mvj-9vcm-2r68-cookie.phpt
++++ b/ext/session/tests/GHSA-8mvj-9vcm-2r68-cookie.phpt
+@@ -1,9 +1,9 @@
+ --TEST--
+ GHSA-8mvj-9vcm-2r68 (Strict mode files handler stats paths outside save_path from a cookie)
+---EXTENSIONS--
+-session
+ --SKIPIF--
+-<?php include('skipif.inc'); ?>
++<?php
++if (!extension_loaded('session')) die('skip session extension not available');
++include('skipif.inc'); ?>
+ --INI--
+ session.save_handler=files
+ session.name=PHPSESSID
+diff --git a/ext/session/tests/GHSA-8mvj-9vcm-2r68-destroy.phpt b/ext/session/tests/GHSA-8mvj-9vcm-2r68-destroy.phpt
+index f916774..4153aac 100644
+--- a/ext/session/tests/GHSA-8mvj-9vcm-2r68-destroy.phpt
++++ b/ext/session/tests/GHSA-8mvj-9vcm-2r68-destroy.phpt
+@@ -1,9 +1,9 @@
+ --TEST--
+ GHSA-8mvj-9vcm-2r68 (SessionHandler::destroy() unlinks paths outside save_path)
+---EXTENSIONS--
+-session
+ --SKIPIF--
+-<?php include('skipif.inc'); ?>
++<?php
++if (!extension_loaded('session')) die('skip session extension not available');
++include('skipif.inc'); ?>
+ --INI--
+ session.save_handler=files
+ session.use_cookies=0
+diff --git a/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt b/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
+index 2876f4d..266963a 100644
+--- a/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
++++ b/ext/session/tests/GHSA-8mvj-9vcm-2r68.phpt
+@@ -1,9 +1,9 @@
+ --TEST--
+ GHSA-8mvj-9vcm-2r68 (Strict mode files handler stats paths outside save_path)
+---EXTENSIONS--
+-session
+ --SKIPIF--
+-<?php include('skipif.inc'); ?>
++<?php
++if (!extension_loaded('session')) die('skip session extension not available');
++include('skipif.inc'); ?>
+ --INI--
+ session.save_handler=files
+ session.use_cookies=0
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+index 664db56..cf42dc9 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-2j6r-mvv5-p6pf: Stack overflow on a deep chain of schema attributeGroup references
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+index 9408888..329c80d 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-2j6r-mvv5-p6pf: Stack overflow on a deep chain of schema group references
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --INI--
+ soap.wsdl_cache_enabled=0
+ --FILE--
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt
+index 4e32d9a..be37db9 100644
+--- a/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-ref.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-m3cq-rxj5-32q9: attribute refs to a named global attribute still resolve
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --FILE--
+ <?php
+ $client = new SoapClient(__DIR__ . '/GHSA-m3cq-rxj5-32q9/ref.wsdl', ['cache_wsdl' => WSDL_CACHE_NONE]);
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt
+index 68a3344..e617a4f 100644
+--- a/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9-server.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-m3cq-rxj5-32q9: SoapServer rejects a self-referential global attribute from an unused imported schema
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --FILE--
+ <?php
+ new SoapServer(__DIR__ . '/GHSA-m3cq-rxj5-32q9/server.wsdl', ['cache_wsdl' => WSDL_CACHE_NONE]);
+diff --git a/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt b/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt
+index b251e3c..276ac69 100644
+--- a/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt
++++ b/ext/soap/tests/GHSA-m3cq-rxj5-32q9.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ GHSA-m3cq-rxj5-32q9: self-referential global schema attribute is rejected
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --FILE--
+ <?php
+ foreach (['inline', 'unprefixed', 'wsdl-import-wsdl', 'wsdl-import-xsd', 'xsd-import', 'xsd-include', 'xsd-redefine'] as $fixture) {
+diff --git a/ext/soap/tests/schema-selfref-attrgroup.phpt b/ext/soap/tests/schema-selfref-attrgroup.phpt
+index 668826e..94e924a 100644
+--- a/ext/soap/tests/schema-selfref-attrgroup.phpt
++++ b/ext/soap/tests/schema-selfref-attrgroup.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ SOAP XML Schema: self-referential attributeGroup fix-up recursion is rejected
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --FILE--
+ <?php
+ $wsdl = '<?xml version="1.0"?>
+diff --git a/ext/soap/tests/schema-selfref-group.phpt b/ext/soap/tests/schema-selfref-group.phpt
+index be9d7df..dac0948 100644
+--- a/ext/soap/tests/schema-selfref-group.phpt
++++ b/ext/soap/tests/schema-selfref-group.phpt
+@@ -1,7 +1,9 @@
+ --TEST--
+ SOAP XML Schema: self-referential group fix-up recursion is rejected
+---EXTENSIONS--
+-soap
++--SKIPIF--
++<?php
++if (!extension_loaded('soap')) die('skip soap extension not available');
++?>
+ --FILE--
+ <?php
+ $wsdl = '<?xml version="1.0"?>
+diff --git a/sapi/apache2handler/tests/virtual-client-disconnect.phpt b/sapi/apache2handler/tests/virtual-client-disconnect.phpt
+index cea82e4..f3a02fb 100644
+--- a/sapi/apache2handler/tests/virtual-client-disconnect.phpt
++++ b/sapi/apache2handler/tests/virtual-client-disconnect.phpt
+@@ -1,9 +1,9 @@
+ --TEST--
+ Apache: virtual() still runs after an ignored client disconnect
+---EXTENSIONS--
+-sockets
+ --SKIPIF--
+-<?php include "skipif.inc"; ?>
++<?php
++if (!extension_loaded('sockets')) die('skip sockets extension not available');
++include "skipif.inc"; ?>
+ --FILE--
+ <?php
+ require_once "tester.inc";

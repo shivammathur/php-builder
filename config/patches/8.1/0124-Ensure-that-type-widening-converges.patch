@@ -1,0 +1,87 @@
+From: Arnaud Le Blanc <arnaud.lb@gmail.com>
+Date: Wed, 3 Sep 2025 16:17:23 +0200
+Subject: Ensure that type widening converges
+
+Range analysis may fail to converge (the process hangs) when the transfer
+function zend_inference_calc_range produces a smaller range.
+
+Fix by ensuring that the widening operator zend_inference_widening_meet
+allows only widening. This matches the inference rules in figure 13 of the
+paper.
+
+Fixes GH-19679
+Closes GH-19683
+
+(cherry picked from commit bd88a54934f4953987c0085c574e482c6b50dc0d)
+---
+ NEWS                            |  5 +++++
+ Zend/Optimizer/zend_inference.c |  4 ++++
+ Zend/tests/gh19679.phpt         | 22 ++++++++++++++++++++++
+ 3 files changed, 31 insertions(+)
+ create mode 100644 Zend/tests/gh19679.phpt
+
+diff --git a/NEWS b/NEWS
+index 6d4f8bc..bac2cf9 100644
+--- a/NEWS
++++ b/NEWS
+@@ -1,6 +1,11 @@
+ PHP                                                                        NEWS
+ |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+ 
++Backported from 8.3.26
++
++- Core:
++  . Fixed bug GH-19679 (zend_ssa_range_widening may fail to converge). (Arnaud)
++
+ Backported from 8.2.36
+ 
+ - CGI:
+diff --git a/Zend/Optimizer/zend_inference.c b/Zend/Optimizer/zend_inference.c
+index 084a7ab..5b18722 100644
+--- a/Zend/Optimizer/zend_inference.c
++++ b/Zend/Optimizer/zend_inference.c
+@@ -1646,12 +1646,16 @@ static int zend_inference_widening_meet(zend_ssa_var_info *var_info, zend_ssa_ra
+ 		    r->min < var_info->range.min) {
+ 			r->underflow = 1;
+ 			r->min = ZEND_LONG_MIN;
++		} else {
++			r->min = var_info->range.min;
+ 		}
+ 		if (r->overflow ||
+ 		    var_info->range.overflow ||
+ 		    r->max > var_info->range.max) {
+ 			r->overflow = 1;
+ 			r->max = ZEND_LONG_MAX;
++		} else {
++			r->max = var_info->range.max;
+ 		}
+ 		if (var_info->range.min == r->min &&
+ 		    var_info->range.max == r->max &&
+diff --git a/Zend/tests/gh19679.phpt b/Zend/tests/gh19679.phpt
+new file mode 100644
+index 0000000..ab7f3be
+--- /dev/null
++++ b/Zend/tests/gh19679.phpt
+@@ -0,0 +1,22 @@
++--TEST--
++GH-19679: zend_ssa_range_widening does not converge
++--SKIPIF--
++<?php
++if (PHP_INT_SIZE !== 8) {
++  die('skip output depends PHP_INT_SIZE=8');
++}
++?>
++--FILE--
++<?php
++function test() {
++    $a = PHP_INT_MIN+1;
++    $b = 0;
++    while ($b++ < 3) {
++        $a = (int) ($a-- - $b - 1);
++    }
++    return $a;
++}
++var_dump(test() == PHP_INT_MIN);
++?>
++--EXPECT--
++bool(true)

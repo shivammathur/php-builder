@@ -1,0 +1,464 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:53:55 +0100
+Subject: fix new tests for 7.4 and older (no named arguments, no union types,
+ no str_contains(), no ::class on objects)
+
+(cherry picked from commit 3d9ae40c266b60323ea764793b520c79ebbe7037)
+(cherry picked from commit afb5a8f504212c5b1109a30a877fa34da9adc881)
+---
+ ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt            |  8 ++++----
+ ext/soap/tests/schema-selfref-attrgroup.phpt       |  2 +-
+ ext/soap/tests/schema-selfref-group.phpt           |  2 +-
+ .../ghsa-wxf2-5vpc-9r32-output.phpt                |  4 ++--
+ sapi/apache2handler/tests/basic.phpt               |  2 +-
+ sapi/apache2handler/tests/error-document.phpt      |  2 +-
+ .../tests/ghsa-6mvj-rw88-vq2q-body-script.phpt     |  6 +++---
+ .../tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt    | 14 ++++++++++----
+ .../tests/ghsa-6mvj-rw88-vq2q-header.phpt          |  2 +-
+ .../tests/ghsa-6mvj-rw88-vq2q-late-body.phpt       |  2 +-
+ sapi/apache2handler/tests/headers.phpt             |  4 ++--
+ .../tests/include-ssi-compile-error.phpt           |  2 +-
+ .../tests/include-ssi-fatal-error.phpt             |  2 +-
+ sapi/apache2handler/tests/include-ssi-virtual.phpt |  2 +-
+ sapi/apache2handler/tests/include-ssi.phpt         |  4 ++--
+ .../tests/internal-filter-names.phpt               |  2 +-
+ sapi/apache2handler/tests/post.phpt                | 11 +++++++----
+ sapi/apache2handler/tests/response.inc             |  4 ++--
+ sapi/apache2handler/tests/tester.inc               | 22 +++++++++++-----------
+ .../tests/virtual-fatal-variables.phpt             |  2 +-
+ sapi/apache2handler/tests/virtual.phpt             |  2 +-
+ 21 files changed, 55 insertions(+), 46 deletions(-)
+
+diff --git a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+index 329c80d..207a77c 100644
+--- a/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
++++ b/ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt
+@@ -34,9 +34,9 @@ $cases = [
+     'chain of 10' => chain(10),
+     'chain of 500' => chain(500),
+     'chain of 600' => chain(600),
+-    'reversed chain of 600' => chain(600, reverse: true),
+-    'reversed chain of 1000' => chain(1000, reverse: true),
+-    'chain of 63 with 30 nested sequences' => chain(63, sequences: 30),
++    'reversed chain of 600' => chain(600, 1, true),
++    'reversed chain of 1000' => chain(1000, 1, true),
++    'chain of 63 with 30 nested sequences' => chain(63, 30),
+     '5000 sibling groups' => siblings(5000),
+ ];
+ 
+@@ -64,7 +64,7 @@ foreach ($cases as $name => $groups) {
+         $client = new SoapClient($file);
+         var_dump($client->__getTypes());
+     } catch (Throwable $e) {
+-        echo $e::class, ": ", $e->getMessage(), "\n";
++        echo get_class($e), ": ", $e->getMessage(), "\n";
+     }
+ }
+ ?>
+diff --git a/ext/soap/tests/schema-selfref-attrgroup.phpt b/ext/soap/tests/schema-selfref-attrgroup.phpt
+index 94e924a..4bf714a 100644
+--- a/ext/soap/tests/schema-selfref-attrgroup.phpt
++++ b/ext/soap/tests/schema-selfref-attrgroup.phpt
+@@ -33,7 +33,7 @@ try {
+ 	$c = new SoapClient($file, ['exceptions' => true, 'cache_wsdl' => WSDL_CACHE_NONE]);
+ 	echo "parsed ok\n";
+ } catch (Throwable $e) {
+-	echo $e::class, ": ", substr($e->getMessage(), 0, 120), "\n";
++	echo get_class($e), ": ", substr($e->getMessage(), 0, 120), "\n";
+ }
+ echo "done\n";
+ ?>
+diff --git a/ext/soap/tests/schema-selfref-group.phpt b/ext/soap/tests/schema-selfref-group.phpt
+index dac0948..620c9b6 100644
+--- a/ext/soap/tests/schema-selfref-group.phpt
++++ b/ext/soap/tests/schema-selfref-group.phpt
+@@ -35,7 +35,7 @@ try {
+ 	$c = new SoapClient($file, ['exceptions' => true, 'cache_wsdl' => WSDL_CACHE_NONE]);
+ 	echo "parsed ok\n";
+ } catch (Throwable $e) {
+-	echo $e::class, ": ", substr($e->getMessage(), 0, 120), "\n";
++	echo get_class($e), ": ", substr($e->getMessage(), 0, 120), "\n";
+ }
+ echo "done\n";
+ ?>
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt
+index 8985b65..961fabc 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-output.phpt
+@@ -39,14 +39,14 @@ foreach ($cmdMetacharacters as $meta) {
+ /* Some libc implementations accept the shell's quote delimiter as a trail byte. */
+ $delimiter = PHP_OS_FAMILY === 'Windows' ? '"' : "'";
+ $input = "\x81" . $delimiter;
+-echo 'arg delimiter: ', str_contains(escapeshellarg($input), $input) ? 'RAW' : 'safe', "\n";
++echo 'arg delimiter: ', (strpos(escapeshellarg($input), $input) !== false) ? 'RAW' : 'safe', "\n";
+ foreach (['%', '!', '\\'] as $meta) {
+     if (PHP_OS_FAMILY !== 'Windows') {
+         echo 'arg ', bin2hex($meta), ": not shell syntax\n";
+         continue;
+     }
+     $input = "\x81" . $meta;
+-    echo 'arg ', bin2hex($meta), ': ', str_contains(escapeshellarg($input), $input) ? 'RAW' : 'safe', "\n";
++    echo 'arg ', bin2hex($meta), ': ', (strpos(escapeshellarg($input), $input) !== false) ? 'RAW' : 'safe', "\n";
+ }
+ echo 'paired command delimiter: ', bin2hex(escapeshellcmd($delimiter . "\x81" . $delimiter)), "\n";
+ 
+diff --git a/sapi/apache2handler/tests/basic.phpt b/sapi/apache2handler/tests/basic.phpt
+index d08c518..025b256 100644
+--- a/sapi/apache2handler/tests/basic.phpt
++++ b/sapi/apache2handler/tests/basic.phpt
+@@ -13,7 +13,7 @@ header('X-Test: basic');
+ echo "Test \$_GET[name] ", php_sapi_name(), "\n";
+ EOT;
+ 
+-$tester = new Apache2Handler\Tester(code: $code);
++$tester = new Apache2Handler\Tester('', $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+ $tester->request('name=query')
+diff --git a/sapi/apache2handler/tests/error-document.phpt b/sapi/apache2handler/tests/error-document.phpt
+index 6a3f29a..02327d6 100644
+--- a/sapi/apache2handler/tests/error-document.phpt
++++ b/sapi/apache2handler/tests/error-document.phpt
+@@ -21,7 +21,7 @@ $code = [
+ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+-$tester->request(uri: '/missing.php')
++$tester->request('', [], '/missing.php')
+     ->expectStatus(404)
+     ->expectBody('Error 404 /missing.php');
+ $tester->terminate();
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt
+index df417a7..67ee431 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-script.phpt
+@@ -29,13 +29,13 @@ $code = [
+ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+-$tester->request(headers: ['Transfer-Encoding' => 'chunked'], body: "4\r\ntest\r\ninvalid\r\n")
++$tester->request('', ['Transfer-Encoding' => 'chunked'], null, null, "4\r\ntest\r\ninvalid\r\n")
+     ->expectStatus(400)
+     ->expectBody('Error 400');
+-$tester->request(body: 'too long body')
++$tester->request('', [], null, null, 'too long body')
+     ->expectStatus(413)
+     ->expectBody('Error 413');
+-$tester->request(body: 'test')
++$tester->request('', [], null, null, 'test')
+     ->expectStatus(200)
+     ->expectBody(['string(4) "test"', 'after']);
+ $tester->terminate();
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt
+index 4fa4401..3dff47c 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-body-startup.phpt
+@@ -28,12 +28,18 @@ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+ $tester->request(
+-    headers: ['Content-Type' => 'application/x-www-form-urlencoded', 'Transfer-Encoding' => 'chunked'],
+-    body: "invalid\r\n"
++    '',
++    ['Content-Type' => 'application/x-www-form-urlencoded', 'Transfer-Encoding' => 'chunked'],
++    null,
++    null,
++    "invalid\r\n"
+ )->expectStatus(400)->expectBody('Error 400');
+ $tester->request(
+-    headers: ['Content-Type' => 'multipart/form-data; boundary=boundary', 'Transfer-Encoding' => 'chunked'],
+-    body: dechex(strlen($multipart)) . "\r\n$multipart\r\ninvalid\r\n"
++    '',
++    ['Content-Type' => 'multipart/form-data; boundary=boundary', 'Transfer-Encoding' => 'chunked'],
++    null,
++    null,
++    dechex(strlen($multipart)) . "\r\n$multipart\r\ninvalid\r\n"
+ )->expectStatus(400)->expectBody('Error 400');
+ $tester->request()->expectStatus(200)->expectBody('Test');
+ $tester->terminate();
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt
+index e6a695b..1ed59dd 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-header.phpt
+@@ -29,7 +29,7 @@ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+ $tester->request()->expectStatus(500)->expectBody('Error 500');
+-$tester->request(uri: '/error.php')->expectStatus(200);
++$tester->request('', [], '/error.php')->expectStatus(200);
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+ $tester->close();
+diff --git a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt
+index f3a8382..5101e34 100644
+--- a/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt
++++ b/sapi/apache2handler/tests/ghsa-6mvj-rw88-vq2q-late-body.phpt
+@@ -31,7 +31,7 @@ foreach ([200, 204, 304] as $status) {
+         $responses[0]->expectStatus($status)->expectEmptyBody();
+     }
+ }
+-$responses = $tester->rawRequest("HEAD /index.php?status=200 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\nZZZZ\r\n", 1, noBody: true);
++$responses = $tester->rawRequest("HEAD /index.php?status=200 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\nZZZZ\r\n", 1, 30, true);
+ $responses[0]->expectStatus(200)->expectEmptyBody();
+ if (file_exists($tester->getDocRoot() . '/error-ran')) {
+     $tester->error('ErrorDocument ran after the response started');
+diff --git a/sapi/apache2handler/tests/headers.phpt b/sapi/apache2handler/tests/headers.phpt
+index b44454a..cd22254 100644
+--- a/sapi/apache2handler/tests/headers.phpt
++++ b/sapi/apache2handler/tests/headers.phpt
+@@ -14,10 +14,10 @@ http_response_code(404);
+ echo apache_request_headers()['X-Request'], ' ', apache_response_headers()['X-Response'], "\n";
+ EOT;
+ 
+-$tester = new Apache2Handler\Tester(code: $code);
++$tester = new Apache2Handler\Tester('', $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+-$tester->request(headers: ['X-Request' => 'request'])
++$tester->request('', ['X-Request' => 'request'])
+     ->expectStatus(404)
+     ->expectHeader('X-Response', 'response')
+     ->expectBody('request response');
+diff --git a/sapi/apache2handler/tests/include-ssi-compile-error.phpt b/sapi/apache2handler/tests/include-ssi-compile-error.phpt
+index 6d698ae..e188c70 100644
+--- a/sapi/apache2handler/tests/include-ssi-compile-error.phpt
++++ b/sapi/apache2handler/tests/include-ssi-compile-error.phpt
+@@ -56,7 +56,7 @@ $tester->request()->expectBody([
+     'included',
+     'after',
+ ]);
+-$tester->request(uri: '/included.php')->expectBody('included');
++$tester->request('', [], '/included.php')->expectBody('included');
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+ $tester->close();
+diff --git a/sapi/apache2handler/tests/include-ssi-fatal-error.phpt b/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+index a1937de..fb75faa 100644
+--- a/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
++++ b/sapi/apache2handler/tests/include-ssi-fatal-error.phpt
+@@ -48,7 +48,7 @@ $tester->request()->expectBody([
+     str_repeat('B', 9000),
+     'shutdown',
+ ]);
+-$tester->request(uri: '/fatal.php')->expectBody('fatal');
++$tester->request('', [], '/fatal.php')->expectBody('fatal');
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+ $tester->close();
+diff --git a/sapi/apache2handler/tests/include-ssi-virtual.phpt b/sapi/apache2handler/tests/include-ssi-virtual.phpt
+index 1b30e2e..92332ee 100644
+--- a/sapi/apache2handler/tests/include-ssi-virtual.phpt
++++ b/sapi/apache2handler/tests/include-ssi-virtual.phpt
+@@ -44,7 +44,7 @@ $code = [
+ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+-$tester->request(uri: '/page.shtml')->expectBody([
++$tester->request('', [], '/page.shtml')->expectBody([
+     'page',
+     'before',
+     'static',
+diff --git a/sapi/apache2handler/tests/include-ssi.phpt b/sapi/apache2handler/tests/include-ssi.phpt
+index 518c569..e31f3de 100644
+--- a/sapi/apache2handler/tests/include-ssi.phpt
++++ b/sapi/apache2handler/tests/include-ssi.phpt
+@@ -54,12 +54,12 @@ $tester->request()->expectBody([
+     '',
+     'after',
+ ]);
+-$tester->request(uri: '/filtered.php')->expectBody([
++$tester->request('', [], '/filtered.php')->expectBody([
+     'before',
+     'included',
+     'after',
+ ]);
+-$tester->request(uri: '/page.shtml')->expectBody([
++$tester->request('', [], '/page.shtml')->expectBody([
+     'page',
+     'included',
+ ]);
+diff --git a/sapi/apache2handler/tests/internal-filter-names.phpt b/sapi/apache2handler/tests/internal-filter-names.phpt
+index 65a2bd2..b8bdc56 100644
+--- a/sapi/apache2handler/tests/internal-filter-names.phpt
++++ b/sapi/apache2handler/tests/internal-filter-names.phpt
+@@ -18,7 +18,7 @@ $code = [
+ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+-$tester->request(uri: '/static.txt')->expectStatus(200)->expectBody('static');
++$tester->request('', [], '/static.txt')->expectStatus(200)->expectBody('static');
+ $tester->request()->expectStatus(200)->expectBody('php');
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+diff --git a/sapi/apache2handler/tests/post.phpt b/sapi/apache2handler/tests/post.phpt
+index eada69a..6d3e6e1 100644
+--- a/sapi/apache2handler/tests/post.phpt
++++ b/sapi/apache2handler/tests/post.phpt
+@@ -14,14 +14,17 @@ EOT;
+ 
+ $headers = ['Content-Type' => 'application/x-www-form-urlencoded'];
+ 
+-$tester = new Apache2Handler\Tester(code: $code);
++$tester = new Apache2Handler\Tester('', $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+-$tester->request(headers: $headers, body: 'name=length')
++$tester->request('', $headers, null, null, 'name=length')
+     ->expectBody('length name=length');
+ $tester->request(
+-    headers: $headers + ['Transfer-Encoding' => 'chunked'],
+-    body: "5\r\nname=\r\n7\r\nchunked\r\n0\r\n\r\n"
++    '',
++    $headers + ['Transfer-Encoding' => 'chunked'],
++    null,
++    null,
++    "5\r\nname=\r\n7\r\nchunked\r\n0\r\n\r\n"
+ )->expectBody('chunked name=chunked');
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+diff --git a/sapi/apache2handler/tests/response.inc b/sapi/apache2handler/tests/response.inc
+index 831e323..650b513 100644
+--- a/sapi/apache2handler/tests/response.inc
++++ b/sapi/apache2handler/tests/response.inc
+@@ -85,7 +85,7 @@ class Response
+      *
+      * @return Response
+      */
+-    public function expectBody(string|array $body): Response
++    public function expectBody($body): Response
+     {
+         if ($multiLine = is_array($body)) {
+             $body = implode("\n", $body);
+@@ -278,7 +278,7 @@ class Response
+      */
+     private function processData(bool $noBody): void
+     {
+-        if (is_null($this->rawData) || ! str_contains($this->rawData, self::HEADER_SEPARATOR)) {
++        if (is_null($this->rawData) || strpos($this->rawData, self::HEADER_SEPARATOR) === false) {
+             return;
+         }
+         list ($rawHeaders, $data) = explode(self::HEADER_SEPARATOR, $this->rawData, 2);
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index 74b4460..d2ad88e 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -80,7 +80,7 @@ class Tester
+      *
+      * @var string|array
+      */
+-    private string|array $code;
++    private $code;
+ 
+     /**
+      * @var string
+@@ -124,7 +124,7 @@ class Tester
+     static public function clean($backTraceIndex = 1)
+     {
+         $filePrefix = self::getCallerFileName($backTraceIndex);
+-        if (str_ends_with($filePrefix, 'clean.')) {
++        if ((substr($filePrefix, -strlen('clean.')) === 'clean.')) {
+             $filePrefix = substr($filePrefix, 0, -6);
+         }
+ 
+@@ -196,7 +196,7 @@ class Tester
+      *
+      * @return bool|string
+      */
+-    static public function findModule(): bool|string
++    static public function findModule()
+     {
+         $modulePath = getenv('TEST_APACHE_MODULE');
+         if ($modulePath) {
+@@ -242,7 +242,7 @@ class Tester
+      *
+      * @return bool|string
+      */
+-    static public function findExecutable(): bool|string
++    static public function findExecutable()
+     {
+         static $httpdPath = null;
+ 
+@@ -279,7 +279,7 @@ class Tester
+      *
+      * @return bool|string
+      */
+-    static public function findModuleDir(): bool|string
++    static public function findModuleDir()
+     {
+         static $moduleDir = null;
+ 
+@@ -453,7 +453,7 @@ class Tester
+      */
+     public function __construct(
+         string $configTemplate = '',
+-        string|array $code = '',
++        $code = '',
+         string $fileName = null,
+         bool $debug = null
+     ) {
+@@ -475,7 +475,7 @@ class Tester
+     public function start(
+         array $extraArgs = [],
+         array $iniEntries = [],
+-        ?array $envVars = null,
++        ?array $envVars = null
+     ) {
+         $this->makeSourceFiles();
+         $this->createIni($iniEntries);
+@@ -539,10 +539,10 @@ class Tester
+         string $uri = null,
+         string $method = null,
+         string $body = null,
+-        int $readTimeout = 30,
++        int $readTimeout = 30
+     ): Response {
+         if ($this->hasError()) {
+-            return $this->createResponse(expectInvalid: true);
++            return $this->createResponse(null, true);
+         }
+ 
+         $method ??= is_null($body) ? 'GET' : 'POST';
+@@ -604,7 +604,7 @@ class Tester
+ 
+         $responses = [];
+         while ($data !== '' && $data !== false) {
+-            $responses[] = $response = $this->createResponse($data, noBody: $noBody);
++            $responses[] = $response = $this->createResponse($data, false, $noBody);
+             if ($this->debug) {
+                 $response->debugOutput();
+             }
+@@ -1009,7 +1009,7 @@ class Tester
+      */
+     private function trace(
+         string $title,
+-        string|array $message = null,
++        $message = null,
+         bool $isCommand = false
+     ): void {
+         if ($this->debug) {
+diff --git a/sapi/apache2handler/tests/virtual-fatal-variables.phpt b/sapi/apache2handler/tests/virtual-fatal-variables.phpt
+index eb20631..a30ffca 100644
+--- a/sapi/apache2handler/tests/virtual-fatal-variables.phpt
++++ b/sapi/apache2handler/tests/virtual-fatal-variables.phpt
+@@ -41,7 +41,7 @@ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+ $tester->request()->expectBody(['before', 'shutdown']);
+-$tester->request(uri: '/health.php')->expectBody('ok');
++$tester->request('', [], '/health.php')->expectBody('ok');
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+ $tester->close();
+diff --git a/sapi/apache2handler/tests/virtual.phpt b/sapi/apache2handler/tests/virtual.phpt
+index b5d56a2..d0bcad4 100644
+--- a/sapi/apache2handler/tests/virtual.phpt
++++ b/sapi/apache2handler/tests/virtual.phpt
+@@ -28,7 +28,7 @@ $code = [
+     'static.txt' => "static\n",
+ ];
+ 
+-$tester = new Apache2Handler\Tester(code: $code);
++$tester = new Apache2Handler\Tester('', $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+ $tester->request()->expectBody([

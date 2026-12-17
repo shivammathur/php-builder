@@ -1,0 +1,122 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Mon, 23 Nov 2026 21:37:03 +0100
+Subject: Fix GHSA-h35g-vwh6-m678: VC11 compatibility
+
+Visual C++ 2012 compiles C89: the declarations of length_len and of
+"to" in ps_fetch_time(), ps_fetch_date() and ps_fetch_datetime() move
+before the first statement of their block.
+
+In debug builds DBG_ENTER() declares variables, so the over-read checks
+of ps_fetch_from_1_to_8_bytes() and ps_fetch_string() now come after it
+and leave with DBG_VOID_RETURN; release builds are unchanged.
+
+(cherry picked from commit 9fce29594c1443f655b35ab8a77f6a6416f339dd)
+---
+ ext/mysqlnd/mysqlnd_ps_codec.c | 32 ++++++++++++++++++++------------
+ 1 file changed, 20 insertions(+), 12 deletions(-)
+
+diff --git a/ext/mysqlnd/mysqlnd_ps_codec.c b/ext/mysqlnd/mysqlnd_ps_codec.c
+index 24b391c..a9b9526 100644
+--- a/ext/mysqlnd/mysqlnd_ps_codec.c
++++ b/ext/mysqlnd/mysqlnd_ps_codec.c
+@@ -62,10 +62,12 @@ static inline void ps_fetch_over_read_error(zend_uchar ** row TSRMLS_DC)
+ static inline zend_bool ps_fetch_is_packet_over_read_with_variable_length(const unsigned int pack_len,
+ 		zend_uchar ** row, const zend_uchar *p, unsigned int length TSRMLS_DC)
+ {
++	size_t length_len;
++
+ 	if (pack_len == 0) {
+ 		return 0;
+ 	}
+-	size_t length_len = *row - p;
++	length_len = *row - p;
+ 	if (length_len > pack_len || length > pack_len - length_len) {
+ 		ps_fetch_over_read_error(row TSRMLS_CC);
+ 		return 1;
+@@ -103,13 +105,13 @@ ps_fetch_from_1_to_8_bytes(zval * zv, const MYSQLND_FIELD * const field, unsigne
+ 	char tmp[22];
+ 	size_t tmp_len = 0;
+ 	zend_bool is_bit = field->type == MYSQL_TYPE_BIT;
+-
+-	if (UNEXPECTED(ps_fetch_is_packet_over_read_with_static_length(pack_len, row, byte_count TSRMLS_CC))) {
+-		return;
+-	}
+-
+ 	DBG_ENTER("ps_fetch_from_1_to_8_bytes");
+ 	DBG_INF_FMT("zv=%p byte_count=%u", zv, byte_count);
++
++	if (UNEXPECTED(ps_fetch_is_packet_over_read_with_static_length(pack_len, row, byte_count TSRMLS_CC))) {
++		DBG_VOID_RETURN;
++	}
++
+ 	if (field->flags & UNSIGNED_FLAG) {
+ 		uint64_t uval = 0;
+ 
+@@ -277,6 +279,8 @@ ps_fetch_time(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_le
+ 	DBG_ENTER("ps_fetch_time");
+ 
+ 	if ((length = php_mysqlnd_net_field_length(row))) {
++		zend_uchar * to;
++
+ 		if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+ 			return;
+ 		}
+@@ -284,7 +288,7 @@ ps_fetch_time(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_le
+ 			return;
+ 		}
+ 
+-		zend_uchar * to= *row;
++		to= *row;
+ 
+ 		t.time_type = MYSQLND_TIMESTAMP_TIME;
+ 		t.neg			= (zend_bool) to[0];
+@@ -328,6 +332,8 @@ ps_fetch_date(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_le
+ 	DBG_ENTER("ps_fetch_date");
+ 
+ 	if ((length = php_mysqlnd_net_field_length(row))) {
++		zend_uchar *to;
++
+ 		if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+ 			return;
+ 		}
+@@ -335,7 +341,7 @@ ps_fetch_date(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_le
+ 			return;
+ 		}
+ 
+-		zend_uchar *to= *row;
++		to= *row;
+ 
+ 		t.time_type= MYSQLND_TIMESTAMP_DATE;
+ 		t.neg= 0;
+@@ -373,6 +379,8 @@ ps_fetch_datetime(zval * zv, const MYSQLND_FIELD * const field, unsigned int pac
+ 	DBG_ENTER("ps_fetch_datetime");
+ 
+ 	if ((length = php_mysqlnd_net_field_length(row))) {
++		zend_uchar * to;
++
+ 		if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+ 			return;
+ 		}
+@@ -380,7 +388,7 @@ ps_fetch_datetime(zval * zv, const MYSQLND_FIELD * const field, unsigned int pac
+ 			return;
+ 		}
+ 
+-		zend_uchar * to = *row;
++		to = *row;
+ 
+ 		t.time_type = MYSQLND_TIMESTAMP_DATETIME;
+ 		t.neg	 = 0;
+@@ -424,10 +432,10 @@ ps_fetch_string(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_
+ 	*/
+ 	const zend_uchar *p = *row;
+ 	const unsigned long length = php_mysqlnd_net_field_length(row);
+-	if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+-		return;
+-	}
+ 	DBG_ENTER("ps_fetch_string");
++	if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
++		DBG_VOID_RETURN;
++	}
+ 	DBG_INF_FMT("len = %lu", length);
+ 	DBG_INF("copying from the row buffer");
+ 	ZVAL_STRINGL(zv, (char *)*row, length, 1);

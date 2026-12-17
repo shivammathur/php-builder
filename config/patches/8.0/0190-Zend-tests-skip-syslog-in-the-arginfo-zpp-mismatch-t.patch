@@ -1,0 +1,28 @@
+From: Jakub Zelenka <bukka@php.net>
+Date: Fri, 25 Sep 2026 17:45:20 +0200
+Subject: Zend tests: skip syslog() in the arginfo/zpp mismatch test
+
+With weak typing syslog(null, null) is syslog(0, ""), and priority 0 is
+LOG_EMERG. journald broadcasts emergency messages to every logged in
+terminal, so each run of the test printed a "Broadcast message from
+systemd-journald" banner in all terminals. Skip it like error_log() and
+mail(), which the test already leaves out for their side effects.
+
+(cherry picked from commit 8c0cf4079d8ae1f3a638a3f561686cef82f3a46f)
+(cherry picked from commit b3d31dd4d8e5e1852b033dee5aa2bc4806ad849c)
+---
+ Zend/tests/arginfo_zpp_mismatch.inc | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Zend/tests/arginfo_zpp_mismatch.inc b/Zend/tests/arginfo_zpp_mismatch.inc
+index 2207d76..ece7999 100644
+--- a/Zend/tests/arginfo_zpp_mismatch.inc
++++ b/Zend/tests/arginfo_zpp_mismatch.inc
+@@ -14,6 +14,7 @@ function skipFunction($function): bool {
+      || (is_string($function) && str_starts_with($function, 'ob_'))
+      || $function === 'output_add_rewrite_var'
+      || $function === 'error_log'
++     || $function === 'syslog'
+         /* may spend a lot of time waiting for connection timeouts */
+      || (is_string($function) && str_contains($function, 'connect'))
+      || (is_string($function) && str_starts_with($function, 'snmp'))

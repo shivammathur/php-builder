@@ -1,0 +1,3262 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Tue, 24 Nov 2026 13:31:59 +0100
+Subject: Fix GHSA-r6x9-5r99-36j7: Various packet overreads in mysqlnd
+ wireprotocol
+
+5.6 port of php-src 114dbb7, after the 7.3 and 7.2 ports (8ea25e2,
+06a3234). The field length decoders take the size left in the packet;
+the greeting, auth, OK, EOF, result set header, field, prepare, change
+user and sha256 readers check the size before they read; the server
+version and the plugin names must be NUL terminated; an EOF row needs 5
+bytes; and the error path of mysqlnd_stmt_prepare_read_eof() releases
+what the statement owns. 7a82a61 had only ported the ps_codec part.
+
+The 34 tests of the fix that apply to 5.6 (all but caching_sha2_password)
+come with their fake server scenarios in PHP 5 syntax, and use SKIPIF
+instead of EXTENSIONS, as the three mysqlnd-short-* tests now do. They
+expect what 5.6 prints: the fake server reports the client's COM_QUIT
+after "done!", 5.6 names the packet it failed to read ("INIT_DB's OK
+packet") and adds "Error while reading a row" after a malformed row, the
+OK message length check of f10baba bails without the generic warning,
+and the sha256 tests are skipped when mysqlnd has no sha256_password
+plugin.
+
+(cherry picked from commit 114dbb74368e6a6cd6e48ddb4a76dbe8728b84e2)
+(cherry picked from commit 4b327540305e4468802e752ed55db708277d9891)
+---
+ NEWS                                               |   6 +-
+ ext/mysqli/tests/fake_server.inc                   | 496 ++++++++++++++++++++-
+ ...r99-36j7-auth-packet-affected-rows-2-bytes.phpt |  32 ++
+ ...r99-36j7-auth-packet-affected-rows-8-bytes.phpt |  32 ++
+ ...36j7-auth-packet-affected-rows-null-length.phpt |  32 ++
+ ...a-r6x9-5r99-36j7-auth-packet-affected-rows.phpt |  36 ++
+ ...9-36j7-auth-packet-last-insert-id-no-space.phpt |  36 ++
+ ...-r6x9-5r99-36j7-auth-packet-last-insert-id.phpt |  36 ++
+ ...a-r6x9-5r99-36j7-auth-packet-warning-count.phpt |  36 ++
+ ...sa-r6x9-5r99-36j7-auth-switch-unterminated.phpt |  36 ++
+ .../tests/ghsa-r6x9-5r99-36j7-chg-user-empty.phpt  |  43 ++
+ .../tests/ghsa-r6x9-5r99-36j7-chg-user-len.phpt    |  43 ++
+ ...6x9-5r99-36j7-chg-user-switch-unterminated.phpt |  43 ++
+ .../ghsa-r6x9-5r99-36j7-eof-warning-count.phpt     |  42 ++
+ .../ghsa-r6x9-5r99-36j7-greet-packet-string.phpt   |  36 ++
+ .../tests/ghsa-r6x9-5r99-36j7-greet-packet.phpt    |  36 ++
+ .../ghsa-r6x9-5r99-36j7-greet-scramble-len.phpt    |  36 ++
+ ...hsa-r6x9-5r99-36j7-ok-packet-affected-rows.phpt |  42 ++
+ ...sa-r6x9-5r99-36j7-ok-packet-last-insert-id.phpt |  42 ++
+ .../ghsa-r6x9-5r99-36j7-ok-packet-message-len.phpt |  40 ++
+ ...hsa-r6x9-5r99-36j7-ok-packet-warning-count.phpt |  42 ++
+ .../ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt   |  47 ++
+ ...r6x9-5r99-36j7-query-row-field-len-2-bytes.phpt |  49 ++
+ .../ghsa-r6x9-5r99-36j7-query-row-field-len.phpt   |  49 ++
+ .../ghsa-r6x9-5r99-36j7-query-row-field-null.phpt  |  49 ++
+ .../ghsa-r6x9-5r99-36j7-rset-header-field-len.phpt |  50 +++
+ ...5r99-36j7-rset-header-upsert-affected-rows.phpt |  50 +++
+ ...ghsa-r6x9-5r99-36j7-rset-header-upsert-len.phpt |  48 ++
+ .../tests/ghsa-r6x9-5r99-36j7-sha256-pk-empty.phpt |  48 ++
+ .../tests/ghsa-r6x9-5r99-36j7-sha256-pk-len.phpt   |  48 ++
+ ...9-5r99-36j7-stmt-response-field-len-faulty.phpt |  38 ++
+ ...r99-36j7-stmt-response-field-len-premature.phpt |  42 ++
+ ...sa-r6x9-5r99-36j7-stmt-response-row-status.phpt |  40 ++
+ ...-r6x9-5r99-36j7-stmt-row-short-length-date.phpt |  47 ++
+ ...9-5r99-36j7-stmt-row-short-length-datetime.phpt |  47 ++
+ ...-r6x9-5r99-36j7-stmt-row-short-length-time.phpt |  47 ++
+ ext/mysqli/tests/mysqlnd-short-date-length.phpt    |   4 +-
+ .../tests/mysqlnd-short-datetime-length.phpt       |   4 +-
+ ext/mysqli/tests/mysqlnd-short-time-length.phpt    |   4 +-
+ ext/mysqlnd/mysqlnd_ps.c                           |   9 +
+ ext/mysqlnd/mysqlnd_ps_codec.c                     |  14 +-
+ ext/mysqlnd/mysqlnd_wireprotocol.c                 | 374 +++++++++-------
+ ext/mysqlnd/mysqlnd_wireprotocol.h                 |  13 +-
+ 43 files changed, 2175 insertions(+), 169 deletions(-)
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id-no-space.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-warning-count.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-switch-unterminated.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-empty.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-switch-unterminated.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-eof-warning-count.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet-string.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-scramble-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-affected-rows.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-last-insert-id.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-message-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-warning-count.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len-2-bytes.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-null.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-field-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-affected-rows.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-empty.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-len.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+ create mode 100644 ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+
+diff --git a/NEWS b/NEWS
+index 5d22643..6add098 100644
+--- a/NEWS
++++ b/NEWS
+@@ -51,8 +51,10 @@ Backported from 8.2.34
+     due to partial address comparison). (CVE-2026-91768) (Alexandre Daubois)
+ 
+ - MySQLnd:
+-  . Hardened binary temporal fields and OK-packet messages against invalid lengths
+-    (GHSA-r6x9-5r99-36j7, CVE-2025-1218).
++  . Fixed GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd wire
++    protocol). (CVE-2025-1218) (Jakub Zelenka, Nora Dossche)
++  . Hardened binary temporal fields and OK-packet messages against invalid
++    lengths.
+ 
+ - OpenSSL:
+   . Fixed GHSA-vvx9-73fr-5jjx (TLS hostname verification falls back to CN after
+diff --git a/ext/mysqli/tests/fake_server.inc b/ext/mysqli/tests/fake_server.inc
+index 98a2a16..5c363b0 100644
+--- a/ext/mysqli/tests/fake_server.inc
++++ b/ext/mysqli/tests/fake_server.inc
+@@ -171,11 +171,11 @@ class my_mysqli_fake_packet_generator
+         return new my_mysqli_fake_packet_item(null, $packed_value, $is_hex);
+     }
+ 
+-    public function server_ok()
++    public function server_ok($number = "02")
+     {
+         $packet = new my_mysqli_fake_packet();
+         $packet->packet_length = "070000";
+-        $packet->packet_number = "02";
++        $packet->packet_number = $number;
+         $packet->header = "00"; // OK
+         $packet->affected_rows = "00";
+         $packet->last_insert_id = "00";
+@@ -249,7 +249,6 @@ class my_mysqli_fake_packet_generator
+         $qr1->packet_number = "01";
+         $qr1->field_count = "00"; // UPSERT
+         $qr1->affected_rows = "00";
+-        $qr1->affected_rows = "00";
+         $qr1->last_insert_id = "00";
+         $qr1->server_status = "0000";
+         $qr1->warning_count = "0000";
+@@ -260,6 +259,43 @@ class my_mysqli_fake_packet_generator
+         return [$qr1];
+     }
+ 
++    public function server_eof()
++    {
++        $packet = new my_mysqli_fake_packet();
++        $packet->packet_length = "050000";
++        $packet->packet_number = "01";
++        $packet->header = "fe"; // EOF
++        $packet->warning_count = "0000";
++        $packet->server_status = "0200";
++        return $packet;
++    }
++
++    public function server_greetings_sha256()
++    {
++        $packet = $this->server_greetings();
++        // 6 bytes shorter than the default mysql_native_password greeting
++        $packet->packet_length = "520000";
++        $packet->mariadb_extended_server_capabilities_auth_plugin =
++            self::create_packet_item('sha256_password');
++
++        return $packet;
++    }
++
++	public function server_upsert_result_response()
++	{
++		$ur = new my_mysqli_fake_packet();
++		$ur->packet_length = "300000";
++		$ur->packet_number = "01";
++		$ur->field_count = "00"; // UPSERT
++		$ur->affected_rows = "00";
++		$ur->last_insert_id = "00";
++		$ur->server_status = "0002";
++		$ur->warning_count = "0000";
++		$ur->payload = "28526f7773206d6174636865643a203120204368616e6765643a203020205761726e696e67733a2030";
++
++		return $ur;
++	}
++
+     public function server_stmt_prepare_response_start($num_field)
+     {
+         $pr1 = new my_mysqli_fake_packet();
+@@ -865,6 +901,460 @@ function my_mysqli_test_query_response_row_read_two_fields(my_mysqli_fake_server
+     }
+ }
+ 
++function my_mysqli_test_query_response_row_field_len(my_mysqli_fake_server_conn $conn)
++{
++    $rh = $conn->packet_generator->server_query_execute_data_response('strval');
++
++    // 2-byte length prefix (0xfc) with the packet ending right after it, so
++    // decoding the length itself would read past the end of the packet
++    $rh[4]->row_field2 = 'fc';
++    $rh[4]->packet_length = '060000';
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($conn->packets_to_bytes($rh), "Malicious Query Response for data strval field [field length over-read]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_query_response_row(my_mysqli_fake_server_conn $conn, $packet_length,
++                                           $row_field2, $message)
++{
++    $rh = $conn->packet_generator->server_query_execute_data_response('strval');
++    $rh[4]->packet_length = $packet_length;
++    $rh[4]->row_field2 = $row_field2;
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($conn->packets_to_bytes($rh), $message);
++    $conn->read(65536);
++}
++
++function my_mysqli_test_query_response_row_eof_short(my_mysqli_fake_server_conn $conn)
++{
++    $rh = $conn->packet_generator->server_query_execute_data_response('strval');
++    // EOF row packet that has no space for the warnings and the status
++    $rh[5]->packet_length = '030000';
++    $rh[5]->server_status = '';
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($conn->packets_to_bytes($rh), "Malicious Query Response [short EOF row packet]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_query_response_row_field_null(my_mysqli_fake_server_conn $conn)
++{
++    // NULL field, which is encoded as a single 0xfb byte
++    my_mysqli_test_query_response_row($conn, "060000", "fb", "Query Response for data strval field [NULL]");
++}
++
++function my_mysqli_test_query_response_row_field_len_2_bytes(my_mysqli_fake_server_conn $conn)
++{
++    // field length encoded on 2 bytes
++    my_mysqli_test_query_response_row($conn, "0c0000", "fc040074657374",
++        "Query Response for data strval field [length on 2 bytes]");
++}
++
++function my_mysqli_test_query_rset_header_field_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $rh = $conn->packet_generator->server_query_execute_data_response('strval');
++
++    $rh[0]->num_fields = "fd";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($conn->packets_to_bytes($rh), "Malicious Query Response for data strval field [length overflow]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_upsert_rset_header_affected_rows_over_read(my_mysqli_fake_server_conn $conn)
++{
++	$ur = $conn->packet_generator->server_upsert_result_response();
++
++	$ur->packet_length = "020000";
++	$ur->affected_rows = "fd";
++	$ur->last_insert_id = "";
++	$ur->server_status = "";
++	$ur->warning_count = "";
++	$ur->payload = "";
++
++	$conn->send_server_greetings();
++	$conn->read();
++	$conn->send_server_ok();
++	$conn->read();
++	$conn->send($ur->to_bytes(), "Malicious Upsert Response [affected rows overflow]");
++	$conn->read(65536);
++}
++
++function my_mysqli_test_upsert_rset_header_packet_len_over_read(my_mysqli_fake_server_conn $conn)
++{
++	$ur = $conn->packet_generator->server_upsert_result_response();
++
++	$ur->affected_rows = "fd";
++
++	$conn->send_server_greetings();
++	$conn->read();
++	$conn->send_server_ok();
++	$conn->read();
++	$conn->send($ur->to_bytes(), "Malicious Upsert Response [affected rows overflow]");
++	$conn->read(65536);
++}
++
++function my_mysqli_test_auth_affected_rows_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok();
++    $p->packet_length = "020000";
++    $p->affected_rows = "fe";
++    $p->last_insert_id = "";
++    $p->server_status = "";
++    $p->warning_count = "";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_auth_last_insert_id_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok();
++    $p->packet_length = "030000";
++    $p->last_insert_id = "fd";
++    $p->server_status = "";
++    $p->warning_count = "";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_auth_warning_count_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok();
++    $p->packet_length = "060000";
++    $p->warning_count = "00"; // Shrunk 1 byte
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_sha256_pk_response_empty(my_mysqli_fake_server_conn $conn)
++{
++    $p = new my_mysqli_fake_packet();
++    // Empty packet, so reading the response code reads past the packet
++    $p->packet_length = "000000";
++    $p->packet_number = "02";
++
++    $conn->send($conn->packet_generator->server_greetings_sha256()->to_bytes(), "Server Greeting");
++    $conn->read(65536);
++    $conn->send($p->to_bytes(), "Malicious SHA256 PK Response [empty packet]");
++    $conn->read(65536);
++    $conn->send($conn->packet_generator->server_ok("04")->to_bytes(), "Server OK");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_sha256_pk_response_len(my_mysqli_fake_server_conn $conn)
++{
++    $p = new my_mysqli_fake_packet();
++    // Only the response code is left, so there is no space for the public key
++    $p->packet_length = "010000";
++    $p->packet_number = "02";
++    $p->response_code = "00";
++
++    $conn->send($conn->packet_generator->server_greetings_sha256()->to_bytes(), "Server Greeting");
++    $conn->read(65536);
++    $conn->send($p->to_bytes(), "Malicious SHA256 PK Response [packet too short]");
++    $conn->read(65536);
++    $conn->send($conn->packet_generator->server_ok("04")->to_bytes(), "Server OK");
++    $conn->read(65536);
++}
++
++function my_mysqli_auth_switch_packet($packet_number)
++{
++    $p = new my_mysqli_fake_packet();
++    $p->packet_length = "160000";
++    $p->packet_number = $packet_number;
++    $p->response_code = "fe";
++    // 21 bytes of plugin name and no terminator
++    $p->auth_plugin_name = bin2hex('mysql_native_password');
++
++    return $p;
++}
++
++function my_mysqli_test_auth_response_switch_unterminated(my_mysqli_fake_server_conn $conn)
++{
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send(my_mysqli_auth_switch_packet("02")->to_bytes(),
++        "Malicious Auth Switch Response [plugin name not terminated]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_chg_user_switch_unterminated(my_mysqli_fake_server_conn $conn)
++{
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read(65536);
++    $conn->send(my_mysqli_auth_switch_packet("01")->to_bytes(),
++        "Malicious Change User Response [plugin name not terminated]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_chg_user_response_empty(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok("01");
++    // Empty packet, so reading the response code reads past the packet
++    $p->packet_length = "000000";
++    $p->header = "";
++    $p->affected_rows = "";
++    $p->last_insert_id = "";
++    $p->server_status = "";
++    $p->warning_count = "";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read(65536);
++    $conn->send($p->to_bytes(), "Malicious Change User Response [empty packet]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_chg_user_response_len(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok("01");
++    // Only the response code is left, so there is no space for the rest
++    $p->packet_length = "010000";
++    $p->affected_rows = "";
++    $p->last_insert_id = "";
++    $p->server_status = "";
++    $p->warning_count = "";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read(65536);
++    $conn->send($p->to_bytes(), "Malicious Change User Response [packet too short]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_auth_ok(my_mysqli_fake_server_conn $conn, $packet_length, $affected_rows,
++                                $last_insert_id, $server_status, $warning_count,
++                                $message)
++{
++    $p = $conn->packet_generator->server_ok();
++    $p->packet_length = $packet_length;
++    $p->affected_rows = $affected_rows;
++    $p->last_insert_id = $last_insert_id;
++    $p->server_status = $server_status;
++    $p->warning_count = $warning_count;
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send($p->to_bytes(), $message);
++    $conn->read();
++}
++
++function my_mysqli_test_auth_last_insert_id_no_space(my_mysqli_fake_server_conn $conn)
++{
++    // affected rows takes the last byte, so there is nothing left for the last insert id
++    my_mysqli_test_auth_ok($conn, "020000", "00", "", "", "",
++        "Malicious OK Auth Response [no space for last insert id]");
++}
++
++function my_mysqli_test_auth_affected_rows_null_length(my_mysqli_fake_server_conn $conn)
++{
++    // affected rows sent as the NULL length marker
++    my_mysqli_test_auth_ok($conn, "070000", "fb", "00", "0200", "0000",
++        "OK Auth Response [affected rows as NULL length]");
++}
++
++function my_mysqli_test_auth_affected_rows_2_bytes(my_mysqli_fake_server_conn $conn)
++{
++    // affected rows encoded on 2 bytes
++    my_mysqli_test_auth_ok($conn, "090000", "fc3412", "00", "0200", "0000",
++        "OK Auth Response [affected rows on 2 bytes]");
++}
++
++function my_mysqli_test_auth_affected_rows_8_bytes(my_mysqli_fake_server_conn $conn)
++{
++    // affected rows encoded on 8 bytes
++    my_mysqli_test_auth_ok($conn, "0f0000", "fe0100000000000000", "00", "0200", "0000",
++        "OK Auth Response [affected rows on 8 bytes]");
++}
++
++function my_mysqli_test_greet_scramble_len_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_greetings();
++    // the scramble length claims more data than the packet holds
++    $p->auth_plugin = "ff";
++
++    $conn->send($p->to_bytes(), "Malicious Server Greeting [scramble length over-read]");
++    $conn->read();
++}
++
++function my_mysqli_test_greet_over_read_string(my_mysqli_fake_server_conn $conn)
++{
++    $p = new my_mysqli_fake_packet();
++    $p->packet_length = "080000";
++    $p->packet_number = "00";
++    $p->proto_version = "0a";
++    $p->version = my_mysqli_fake_packet_generator::create_packet_item('5.5');
++    $p->thread_id = "03030303";
++    $p->salt = "473e3f6047257c67";
++
++    $conn->send($p->to_bytes(), "Malicious Server Greeting");
++    $conn->read();
++}
++
++function my_mysqli_test_greet_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = new my_mysqli_fake_packet();
++    $p->packet_length = "110000";
++    $p->packet_number = "00";
++    $p->proto_version = "0a";
++    $p->version = my_mysqli_fake_packet_generator::create_packet_item('8.0' . chr(0));
++    $p->thread_id = "03000000";
++    $p->salt = "473e3f6047257c67";
++
++    $conn->send($p->to_bytes(), "Malicious Server Greeting");
++    $conn->read();
++}
++
++function my_mysqli_test_ok_affected_rows_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok("01");
++    $p->packet_length = "020000";
++    $p->affected_rows = "fe";
++    $p->last_insert_id = "";
++    $p->server_status = "";
++    $p->warning_count = "";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_ok_last_insert_id_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok("01");
++    $p->packet_length = "030000";
++    $p->last_insert_id = "fd";
++    $p->server_status = "";
++    $p->warning_count = "";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_ok_message_len_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok("01");
++    $p->packet_length = "080000";
++    $p->message_len = "fd";
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_ok_warning_count_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_ok("01");
++    $p->packet_length = "060000";
++    $p->warning_count = "00"; // Shrunk 1 byte
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious OK Auth Response");
++    $conn->read();
++}
++
++function my_mysqli_test_eof_warning_count_over_read(my_mysqli_fake_server_conn $conn)
++{
++    $p = $conn->packet_generator->server_eof();
++    $p->packet_length = "040000";
++    $p->warning_count = "00"; // Shrunk 1 byte
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $conn->send($p->to_bytes(), "Malicious EOF Response");
++    $conn->read();
++}
++
++function my_mysqli_test_stmt_response_row_over_read_status(my_mysqli_fake_server_conn $conn)
++{
++    $rh = $conn->packet_generator->server_stmt_execute_items_response();
++
++    $conn->send_server_greetings();
++    $conn->read();
++    $conn->send_server_ok();
++    $conn->read();
++    $packets = $conn->packet_generator->server_stmt_prepare_items_response();
++    $packets[2]->server_status = '02';
++    $packets[2]->packet_length = '040000';
++    $conn->send($conn->packets_to_bytes($packets), "Stmt prepare items");
++    $conn->read();
++    $conn->send($conn->packets_to_bytes($rh), "Malicious Stmt Response for items [Extract heap through buffer over-read]");
++    $conn->read(65536);
++}
++
++function my_mysqli_test_stmt_response_field_len_faulty(my_mysqli_fake_server_conn $conn)
++{
++	$rh = $conn->packet_generator->server_stmt_execute_items_response();
++
++	$conn->send_server_greetings();
++	$conn->read();
++	$conn->send_server_ok();
++	$conn->read();
++	$packets = $conn->packet_generator->server_stmt_prepare_items_response();
++	// org_name length exceeds the whole remaining packet
++	$packets[1]->orig_name_len = 'fe';
++	$packets[2]->packet_length = '1f0000';
++	$conn->send($conn->packets_to_bytes($packets), "Stmt prepare items");
++	$conn->read();
++	$conn->send($conn->packets_to_bytes($rh), "Malicious Stmt Response for fields [Extract heap through buffer over-read]");
++	$conn->read(65536);
++}
++
++function my_mysqli_test_stmt_response_field_len_premature(my_mysqli_fake_server_conn $conn)
++{
++	$conn->send_server_greetings();
++	$conn->read();
++	$conn->send_server_ok();
++	$conn->read();
++	$packets = $conn->packet_generator->server_stmt_prepare_items_response();
++	// org_name length over-reads into the trailing fixed-length metadata block
++	$packets[1]->orig_name_len = '0c';
++	$conn->send($conn->packets_to_bytes($packets), "Malicious Stmt Prepare items [Field length over-read]");
++	$conn->read(65536);
++}
++
+ function run_fake_server($test_function, $port = 33305)
+ {
+     $address = '127.0.0.1';
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt
+new file mode 100644
+index 0000000..647c5dc
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-2-bytes.phpt
+@@ -0,0 +1,32 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet with affected rows on 2 bytes)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_affected_rows_2_bytes');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, $password, "", 33305 );
++echo "[*] connect_errno: ", $conn->connect_errno, "\n";
++
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - OK Auth Response [affected rows on 2 bytes]: 0900000200fc34120002000000
++[*] connect_errno: 0
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt
+new file mode 100644
+index 0000000..a7b6e34
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-8-bytes.phpt
+@@ -0,0 +1,32 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet with affected rows on 8 bytes)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_affected_rows_8_bytes');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, $password, "", 33305 );
++echo "[*] connect_errno: ", $conn->connect_errno, "\n";
++
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - OK Auth Response [affected rows on 8 bytes]: 0f00000200fe01000000000000000002000000
++[*] connect_errno: 0
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt
+new file mode 100644
+index 0000000..58437ab
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows-null-length.phpt
+@@ -0,0 +1,32 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet with affected rows as NULL length)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_affected_rows_null_length');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, $password, "", 33305 );
++echo "[*] connect_errno: ", $conn->connect_errno, "\n";
++
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - OK Auth Response [affected rows as NULL length]: 0700000200fb0002000000
++[*] connect_errno: 0
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows.phpt
+new file mode 100644
+index 0000000..d5d0da3
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-affected-rows.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet over-read in affected rows)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_affected_rows_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 0200000200fe
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): AUTH_RESPONSE packet shorter than expected in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id-no-space.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id-no-space.phpt
+new file mode 100644
+index 0000000..5a7c816
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id-no-space.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet with no space for last inserted id)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_last_insert_id_no_space');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response [no space for last insert id]: 020000020000
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): AUTH_RESPONSE packet shorter than expected in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id.phpt
+new file mode 100644
+index 0000000..f5a2c6e
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-last-insert-id.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet over-read in last inserted id)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_last_insert_id_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 030000020000fd
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): AUTH_RESPONSE packet shorter than expected in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-warning-count.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-warning-count.phpt
+new file mode 100644
+index 0000000..3790682
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-packet-warning-count.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth packet over-read in warning count)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('auth_warning_count_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 06000002000000020000
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): AUTH_RESPONSE packet shorter than expected in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-switch-unterminated.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-switch-unterminated.phpt
+new file mode 100644
+index 0000000..c182a39
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-auth-switch-unterminated.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - auth switch response with an unterminated plugin name)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "secret";
++
++$process = run_fake_server_in_background('auth_response_switch_unterminated');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious Auth Switch Response [plugin name not terminated]: 16000002fe6d7973716c5f6e61746976655f70617373776f7264
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): AUTH_RESPONSE packet shorter than expected in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-empty.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-empty.phpt
+new file mode 100644
+index 0000000..f6a400d
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-empty.phpt
+@@ -0,0 +1,43 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - change user response with empty packet)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('chg_user_response_empty');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Changing user on the fake server...\n";
++var_dump($conn->change_user("root2", "", ""));
++
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Changing user on the fake server...
++[*] Received: %x
++[*] Sending - Malicious Change User Response [empty packet]: 00000001
++
++Warning: mysqli::change_user(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::change_user(): CHANGE_USER packet shorter than expected in %s on line %d
++bool(false)
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-len.phpt
+new file mode 100644
+index 0000000..cb4d468
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-len.phpt
+@@ -0,0 +1,43 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - change user response shorter than expected)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('chg_user_response_len');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Changing user on the fake server...\n";
++var_dump($conn->change_user("root2", "", ""));
++
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Changing user on the fake server...
++[*] Received: %x
++[*] Sending - Malicious Change User Response [packet too short]: 0100000100
++
++Warning: mysqli::change_user(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::change_user(): CHANGE_USER packet shorter than expected in %s on line %d
++bool(false)
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-switch-unterminated.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-switch-unterminated.phpt
+new file mode 100644
+index 0000000..fc93e54
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-chg-user-switch-unterminated.phpt
+@@ -0,0 +1,43 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - change user response with an unterminated plugin name)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "secret";
++
++$process = run_fake_server_in_background('chg_user_switch_unterminated');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, "", "", 33305 );
++
++echo "[*] Changing user on the fake server...\n";
++try {
++    var_dump($conn->change_user("root2", "", ""));
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Changing user on the fake server...
++[*] Received: %x
++[*] Sending - Malicious Change User Response [plugin name not terminated]: 16000001fe6d7973716c5f6e61746976655f70617373776f7264
++
++Warning: mysqli::change_user(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::change_user(): CHANGE_USER packet shorter than expected in %s on line %d
++bool(false)
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-eof-warning-count.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-eof-warning-count.phpt
+new file mode 100644
+index 0000000..323e458
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-eof-warning-count.phpt
+@@ -0,0 +1,42 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - eof packet over-read in warning count)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('eof_warning_count_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli($servername, $username, $password, "", 33305);
++    $query = "SELECT 1; SELECT 2;";
++    $conn->multi_query($query);
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious EOF Response: 04000001fe000200
++
++Warning: mysqli::multi_query(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::multi_query(): EOF packet shorter than expected in %s on line %d
++
++Warning: mysqli::multi_query(): Error while reading SET_OPTION's %s packet. PID=%d in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet-string.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet-string.phpt
+new file mode 100644
+index 0000000..22d69c4
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet-string.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - greet packet over-read string)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('greet_over_read_string');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Malicious Server Greeting: 080000000a352e3503030303473e3f6047257c67
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): GREET packet shorter than expected in %s on line %d
++
++Warning: mysqli::%s(): Error while reading greeting packet. PID=%d in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet.phpt
+new file mode 100644
+index 0000000..11a2dd1
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-packet.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - greet packet over-read)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('greet_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Malicious Server Greeting: 110000000a382e300003000000473e3f6047257c67
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): GREET packet shorter than expected in %s on line %d
++
++Warning: mysqli::%s(): Error while reading greeting packet. PID=%d in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-scramble-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-scramble-len.phpt
+new file mode 100644
+index 0000000..2f08908
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-greet-scramble-len.phpt
+@@ -0,0 +1,36 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - greet packet scramble length over-read)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('greet_scramble_len_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli( $servername, $username, $password, "", 33305 );
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Malicious Server Greeting [scramble length over-read]: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81ff0000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): GREET packet shorter than expected in %s on line %d
++
++Warning: mysqli::%s(): Error while reading greeting packet. PID=%d in %s on line %d%A
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-affected-rows.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-affected-rows.phpt
+new file mode 100644
+index 0000000..7b5c6cc
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-affected-rows.phpt
+@@ -0,0 +1,42 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - ok packet over-read in affected rows)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('ok_affected_rows_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli($servername, $username, $password, "", 33305);
++    var_dump($conn->select_db("php_test"));
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 0200000100fe
++
++Warning: mysqli::select_db(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::select_db(): OK packet shorter than expected in %s on line %d
++
++Warning: mysqli::select_db(): Error while reading INIT_DB's %s packet. PID=%d in %s on line %d
++bool(false)
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-last-insert-id.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-last-insert-id.phpt
+new file mode 100644
+index 0000000..099b354
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-last-insert-id.phpt
+@@ -0,0 +1,42 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - ok packet over-read in last inserted id)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('ok_last_insert_id_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli($servername, $username, $password, "", 33305);
++    var_dump($conn->select_db("php_test"));
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 030000010000fd
++
++Warning: mysqli::select_db(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::select_db(): OK packet shorter than expected in %s on line %d
++
++Warning: mysqli::select_db(): Error while reading INIT_DB's %s packet. PID=%d in %s on line %d
++bool(false)
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-message-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-message-len.phpt
+new file mode 100644
+index 0000000..15ae956
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-message-len.phpt
+@@ -0,0 +1,40 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - ok packet over-read in message length)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('ok_message_len_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli($servername, $username, $password, "", 33305);
++    var_dump($conn->select_db("php_test"));
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 0800000100000002000000fd
++
++Warning: mysqli::select_db(): OK packet shorter than expected in %s on line %d
++
++Warning: mysqli::select_db(): Error while reading INIT_DB's %s packet. PID=%d in %s on line %d
++bool(false)
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-warning-count.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-warning-count.phpt
+new file mode 100644
+index 0000000..7fe6fdb
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-ok-packet-warning-count.phpt
+@@ -0,0 +1,42 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - ok packet over-read in warning count)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('ok_warning_count_over_read');
++$process->wait();
++
++try {
++    $conn = new mysqli($servername, $username, $password, "", 33305);
++    var_dump($conn->select_db("php_test"));
++} catch (Exception $e) {
++    echo $e->getMessage() . PHP_EOL;
++}
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious OK Auth Response: 06000001000000020000
++
++Warning: mysqli::select_db(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::select_db(): OK packet shorter than expected in %s on line %d
++
++Warning: mysqli::select_db(): Error while reading INIT_DB's %s packet. PID=%d in %s on line %d
++bool(false)
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt
+new file mode 100644
+index 0000000..542a9a4
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-eof-short.phpt
+@@ -0,0 +1,47 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - row packet with an EOF shorter than the status it announces)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('query_response_row_eof_short');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Query the fake server...\n";
++$result = $conn->query("SELECT strval, strval FROM data");
++
++if ($result->num_rows > 0) {
++    while ($row = $result->fetch_row()) {
++        var_dump($row);
++    }
++}
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Query the fake server...
++[*] Received: %x
++[*] Sending - Malicious Query Response [short EOF row packet]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd011000000005000004fe000022000a0000050474657374047465737403000006fe0000
++array(2) {
++  [0]=>
++  string(4) "test"
++  [1]=>
++  string(4) "test"
++}
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len-2-bytes.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len-2-bytes.phpt
+new file mode 100644
+index 0000000..dcbf654
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len-2-bytes.phpt
+@@ -0,0 +1,49 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - text protocol row field length on 2 bytes)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('query_response_row_field_len_2_bytes');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Query the fake server...\n";
++$result = $conn->query("SELECT strval, strval FROM data");
++
++if ($result->num_rows > 0) {
++    while ($row = $result->fetch_row()) {
++        var_dump($row);
++    }
++}
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Query the fake server...
++[*] Received: %x
++[*] Sending - Query Response for data strval field [length on 2 bytes]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd011000000005000004fe000022000c0000050474657374fc04007465737405000006fe00002200
++array(2) {
++  [0]=>
++  string(4) "test"
++  [1]=>
++  string(4) "test"
++}
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len.phpt
+new file mode 100644
+index 0000000..788e29f
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-len.phpt
+@@ -0,0 +1,49 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - text protocol row field length prefix)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('query_response_row_field_len');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Query the fake server...\n";
++$sql = "SELECT strval, strval FROM data";
++
++$result = $conn->query($sql);
++
++if ($result->num_rows > 0) {
++    while ($row = $result->fetch_assoc()) {
++        var_dump($row['strval']);
++    }
++}
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Query the fake server...
++[*] Received: %x
++[*] Sending - Malicious Query Response for data strval field [field length over-read]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd011000000005000004fe00002200060000050474657374fc05000006fe00002200
++
++Warning: mysqli_result::fetch_assoc(): Malformed server packet. Field length pointing after end of packet in %s on line %d
++
++Warning: mysqli_result::%s(): Error while reading a row in %s on line %d
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-null.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-null.phpt
+new file mode 100644
+index 0000000..e7a1353
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-query-row-field-null.phpt
+@@ -0,0 +1,49 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - text protocol row with a NULL field)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('query_response_row_field_null');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Query the fake server...\n";
++$result = $conn->query("SELECT strval, strval FROM data");
++
++if ($result->num_rows > 0) {
++    while ($row = $result->fetch_row()) {
++        var_dump($row);
++    }
++}
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Query the fake server...
++[*] Received: %x
++[*] Sending - Query Response for data strval field [NULL]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd011000000005000004fe00002200060000050474657374fb05000006fe00002200
++array(2) {
++  [0]=>
++  string(4) "test"
++  [1]=>
++  NULL
++}
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-field-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-field-len.phpt
+new file mode 100644
+index 0000000..1d287ce
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-field-len.phpt
+@@ -0,0 +1,50 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - rset header read field length)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('query_rset_header_field_over_read');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Query the fake server...\n";
++$sql = "SELECT strval, strval FROM data";
++
++$result = $conn->query($sql);
++
++if ($result && $result->num_rows > 0) {
++    while ($row = $result->fetch_assoc()) {
++        var_dump($row['strval']);
++    }
++}
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Query the fake server...
++[*] Received: %x
++[*] Sending - Malicious Query Response for data strval field [length overflow]: 01000001fd3200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd011000000005000004fe000022000a0000050474657374047465737405000006fe00002200
++
++Warning: mysqli::query(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::query(): RSET_HEADER packet shorter than expected in %s on line %d
++
++Warning: mysqli::query(): Error reading result set's header in %s on line %d
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-affected-rows.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-affected-rows.phpt
+new file mode 100644
+index 0000000..01170d6
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-affected-rows.phpt
+@@ -0,0 +1,50 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - rset header upsert affected_rows)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('upsert_rset_header_affected_rows_over_read');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++// Construct the SQL query directly
++$sql = "UPDATE data SET strval = 'test' WHERE id = 1";
++
++// Execute the query
++$result = $conn->query($sql);
++if ($result) {
++    echo "Affected rows: " . $conn->affected_rows . "\n";
++    echo "Info: " . $conn->info . "\n";
++}
++
++// Close the connection
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious Upsert Response [affected rows overflow]: 0200000100fd
++
++Warning: mysqli::query(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::query(): RSET_HEADER packet shorter than expected in %s on line %d
++
++Warning: mysqli::query(): Error reading result set's header in %s on line %d
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-len.phpt
+new file mode 100644
+index 0000000..2ebb822
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-rset-header-upsert-len.phpt
+@@ -0,0 +1,48 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - rset header upsert packet length)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('upsert_rset_header_packet_len_over_read');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++// Construct the SQL query directly
++$sql = "UPDATE data SET strval = 'test' WHERE id = 1";
++
++// Execute the query
++$result = $conn->query($sql);
++if ($result) {
++    echo "Affected rows: " . $conn->affected_rows . "\n";
++    echo "Info: " . $conn->info . "\n";
++}
++
++// Close the connection
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Received: %x
++[*] Sending - Malicious Upsert Response [affected rows overflow]: 3000000100fd000002000028526f7773206d6174636865643a203120204368616e6765643a203020205761726e696e67733a2030
++
++Warning: mysqli::query(): RSET_HEADER packet additional data length is past 82 bytes the packet size in %s on line %d
++
++Warning: mysqli::query(): Error reading result set's header in %s on line %d
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-empty.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-empty.phpt
+new file mode 100644
+index 0000000..7bc3f45
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-empty.phpt
+@@ -0,0 +1,48 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - sha256 public key response with empty packet)
++--SKIPIF--
++<?php
++require_once('skipif.inc');
++ob_start();
++phpinfo(INFO_MODULES);
++if (strpos(ob_get_clean(), 'auth_plugin_sha256_password') === false)
++    die("skip mysqlnd is built without the sha256_password plugin");
++?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "secret";
++
++$process = run_fake_server_in_background('sha256_pk_response_empty');
++$process->wait();
++
++echo "[*] Connecting to the fake server...\n";
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connecting to the fake server...
++[*] Connection established
++[*] Sending - Server Greeting: 520000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431007368613235365f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious SHA256 PK Response [empty packet]: 00000002
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): SHA256_PK_REQUEST_RESPONSE packet shorter than expected in %s on line %d
++
++Warning: Error while receiving public key. PID=%d in %s on line %d
++[*] Received: %x
++[*] Sending - Server OK: 0700000400000002000000
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-len.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-len.phpt
+new file mode 100644
+index 0000000..4724ebb
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-sha256-pk-len.phpt
+@@ -0,0 +1,48 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - sha256 public key response shorter than expected)
++--SKIPIF--
++<?php
++require_once('skipif.inc');
++ob_start();
++phpinfo(INFO_MODULES);
++if (strpos(ob_get_clean(), 'auth_plugin_sha256_password') === false)
++    die("skip mysqlnd is built without the sha256_password plugin");
++?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "secret";
++
++$process = run_fake_server_in_background('sha256_pk_response_len');
++$process->wait();
++
++echo "[*] Connecting to the fake server...\n";
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++$conn->close();
++
++$process->terminate(true);
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connecting to the fake server...
++[*] Connection established
++[*] Sending - Server Greeting: 520000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431007368613235365f70617373776f7264
++[*] Received: %x
++[*] Sending - Malicious SHA256 PK Response [packet too short]: 0100000200
++
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::%s(): SHA256_PK_REQUEST_RESPONSE packet shorter than expected in %s on line %d
++
++Warning: Error while receiving public key. PID=%d in %s on line %d
++[*] Received: %x
++[*] Sending - Server OK: 0700000400000002000000
++[*] Received: %x
++[*] Server finished
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+new file mode 100644
+index 0000000..6f65fc9
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+@@ -0,0 +1,38 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - stmt field length exceeding the packet)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('stmt_response_field_len_faulty');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, $password, "", 33305 );
++
++echo "[*] Preparing statement on the fake server...\n";
++$conn->prepare("SELECT item FROM items");
++
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Preparing statement on the fake server...
++[*] Received: %x
++[*] Sending - Stmt prepare items: 0c0000010001000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656dfe6974656d0ce000c8000000fd01100000001f000003fe00000200
++
++Warning: mysqli::prepare(): Protocol error. Server sent NULL_LENGTH. The server is faulty in %s on line %d
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+new file mode 100644
+index 0000000..05a2a8f
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+@@ -0,0 +1,42 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - stmt field length over-reading into fixed block)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('stmt_response_field_len_premature');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, $password, "", 33305 );
++
++echo "[*] Preparing statement on the fake server...\n";
++$conn->prepare("SELECT item FROM items");
++
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Preparing statement on the fake server...
++[*] Received: %x
++[*] Sending - Malicious Stmt Prepare items [Field length over-read]: 0c0000010001000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656d0c6974656d0ce000c8000000fd011000000005000003fe00000200
++
++Warning: mysqli::prepare(): Protocol error. Server sent false length. Expected 12 in %s on line %d
++
++Warning: mysqli::prepare(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::prepare(): Result set field packet shorter than expected in %s on line %d
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt
+new file mode 100644
+index 0000000..0bf141f
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-row-status.phpt
+@@ -0,0 +1,40 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - stmt response)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('stmt_response_row_over_read_status');
++$process->wait();
++
++$conn = new mysqli( $servername, $username, $password, "", 33305 );
++
++echo "[*] Preparing statement on the fake server...\n";
++$conn->prepare("SELECT item FROM items");
++
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Preparing statement on the fake server...
++[*] Received: %x
++[*] Sending - Stmt prepare items: 0c0000010001000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656d046974656d0ce000c8000000fd011000000004000003fe000002
++
++Warning: mysqli::prepare(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++
++Warning: mysqli::prepare(): EOF packet shorter than expected in %s on line %d
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+new file mode 100644
+index 0000000..2b838d7
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+@@ -0,0 +1,47 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - stmt row date field length too short for the type)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('stmt_response_row_short_length_date');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Prepare and execute on the fake server...\n";
++$stmt = $conn->prepare("SELECT strval, datval FROM data");
++$stmt->execute();
++$result = $stmt->get_result();
++while ($row = $result->fetch_row()) {
++    var_dump($row);
++}
++$stmt->close();
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Prepare and execute on the fake server...
++[*] Received: %x
++[*] Sending - Stmt prepare data datval: 0c0000010001000000020000000000003200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610664617476616c0664617476616c0c3f000a0000000a811000000005000004fe00000200
++[*] Received: %x
++[*] Sending - Malicious Stmt Response for data datval [length too short]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610664617476616c0664617476616c0c3f000a0000000a811000000005000004fe00002200090000050000047465737401de05000006fe00002200
++
++Warning: mysqli_result::fetch_row(): Malformed server packet. Field length is too short for the field type in %s on line %d
++
++Warning: mysqli_result::%s(): Error while reading a row in %s on line %d
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+new file mode 100644
+index 0000000..f0ff275
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+@@ -0,0 +1,47 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - stmt row datetime field length too short for the type)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('stmt_response_row_short_length_datetime');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Prepare and execute on the fake server...\n";
++$stmt = $conn->prepare("SELECT strval, dtival FROM data");
++$stmt->execute();
++$result = $stmt->get_result();
++while ($row = $result->fetch_row()) {
++    var_dump($row);
++}
++$stmt->close();
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Prepare and execute on the fake server...
++[*] Received: %x
++[*] Sending - Stmt prepare data dtival: 0c0000010001000000020000000000003200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610664746976616c0664746976616c0c3f00130000000c811000000005000004fe00000200
++[*] Received: %x
++[*] Sending - Malicious Stmt Response for data dtival [length too short]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610664746976616c0664746976616c0c3f00130000000c811000000005000004fe00002200090000050000047465737401de05000006fe00002200
++
++Warning: mysqli_result::fetch_row(): Malformed server packet. Field length is too short for the field type in %s on line %d
++
++Warning: mysqli_result::%s(): Error while reading a row in %s on line %d
++done!%A
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+new file mode 100644
+index 0000000..0e828a9
+--- /dev/null
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+@@ -0,0 +1,47 @@
++--TEST--
++GHSA-r6x9-5r99-36j7 (Various packet overreads in mysqlnd_writeprotocol.c - stmt row time field length too short for the type)
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
++--FILE--
++<?php
++require_once 'fake_server.inc';
++
++$servername = "127.0.0.1";
++$username = "root";
++$password = "";
++
++$process = run_fake_server_in_background('stmt_response_row_short_length_time');
++$process->wait();
++
++$conn = new mysqli($servername, $username, $password, "", 33305);
++
++echo "[*] Prepare and execute on the fake server...\n";
++$stmt = $conn->prepare("SELECT strval, timval FROM data");
++$stmt->execute();
++$result = $stmt->get_result();
++while ($row = $result->fetch_row()) {
++    var_dump($row);
++}
++$stmt->close();
++$conn->close();
++
++$process->terminate();
++
++print "done!";
++?>
++--EXPECTF--
++[*] Server started
++[*] Connection established
++[*] Sending - Server Greeting: 580000000a352e352e352d31302e352e31382d4d6172696144420003000000473e3f6047257c6700fef7080200ff81150000000000000f0000006c6b55463f49335f686c6431006d7973716c5f6e61746976655f70617373776f7264
++[*] Received: %x
++[*] Sending - Server OK: 0700000200000002000000
++[*] Prepare and execute on the fake server...
++[*] Received: %x
++[*] Sending - Stmt prepare data timval: 0c0000010001000000020000000000003200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610674696d76616c0674696d76616c0c3f000a0000000b811000000005000004fe00000200
++[*] Received: %x
++[*] Sending - Malicious Stmt Response for data timval [length too short]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610674696d76616c0674696d76616c0c3f000a0000000b811000000005000004fe00002200090000050000047465737401de05000006fe00002200
++
++Warning: mysqli_result::fetch_row(): Malformed server packet. Field length is too short for the field type in %s on line %d
++
++Warning: mysqli_result::%s(): Error while reading a row in %s on line %d
++done!%A
+diff --git a/ext/mysqli/tests/mysqlnd-short-date-length.phpt b/ext/mysqli/tests/mysqlnd-short-date-length.phpt
+index 94b48a8..65a3f16 100644
+--- a/ext/mysqli/tests/mysqlnd-short-date-length.phpt
++++ b/ext/mysqli/tests/mysqlnd-short-date-length.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ mysqlnd rejects a binary DATE field whose declared length is too short
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/mysqlnd-short-datetime-length.phpt b/ext/mysqli/tests/mysqlnd-short-datetime-length.phpt
+index e36fff1..db64377 100644
+--- a/ext/mysqli/tests/mysqlnd-short-datetime-length.phpt
++++ b/ext/mysqli/tests/mysqlnd-short-datetime-length.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ mysqlnd rejects a binary DATETIME field whose declared length is too short
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqli/tests/mysqlnd-short-time-length.phpt b/ext/mysqli/tests/mysqlnd-short-time-length.phpt
+index f18ae3d..ddc207c 100644
+--- a/ext/mysqli/tests/mysqlnd-short-time-length.phpt
++++ b/ext/mysqli/tests/mysqlnd-short-time-length.phpt
+@@ -1,7 +1,7 @@
+ --TEST--
+ mysqlnd rejects a binary TIME field whose declared length is too short
+---EXTENSIONS--
+-mysqli
++--SKIPIF--
++<?php require_once('skipif.inc'); ?>
+ --FILE--
+ <?php
+ require_once 'fake_server.inc';
+diff --git a/ext/mysqlnd/mysqlnd_ps.c b/ext/mysqlnd/mysqlnd_ps.c
+index e3bfc7b..c41f2b7 100644
+--- a/ext/mysqlnd/mysqlnd_ps.c
++++ b/ext/mysqlnd/mysqlnd_ps.c
+@@ -356,7 +356,16 @@ mysqlnd_stmt_prepare_read_eof(MYSQLND_STMT * s TSRMLS_DC)
+ 		if (FAIL == (ret = PACKET_READ(fields_eof, stmt->conn))) {
+ 			if (stmt->result) {
+ 				stmt->result->m.free_result_contents(stmt->result TSRMLS_CC);
++				if (stmt->result->conn) {
++					stmt->result->conn->m->free_reference(stmt->result->conn TSRMLS_CC);
++					stmt->result->conn = NULL;
++				}
+ 				mnd_efree(stmt->result);
++				/* The memset() below resets the statement, so release what it still owns first. */
++				stmt->conn->m->free_reference(stmt->conn TSRMLS_CC);
++				if (stmt->execute_cmd_buffer.buffer) {
++					mnd_pefree(stmt->execute_cmd_buffer.buffer, stmt->persistent);
++				}
+ 				memset(stmt, 0, sizeof(MYSQLND_STMT_DATA));
+ 				stmt->state = MYSQLND_STMT_INITTED;
+ 			}
+diff --git a/ext/mysqlnd/mysqlnd_ps_codec.c b/ext/mysqlnd/mysqlnd_ps_codec.c
+index a9b9526..070ee26 100644
+--- a/ext/mysqlnd/mysqlnd_ps_codec.c
++++ b/ext/mysqlnd/mysqlnd_ps_codec.c
+@@ -68,7 +68,9 @@ static inline zend_bool ps_fetch_is_packet_over_read_with_variable_length(const
+ 		return 0;
+ 	}
+ 	length_len = *row - p;
+-	if (length_len > pack_len || length > pack_len - length_len) {
++	/* This assert should never fire, otherwise we invoked UB earlier */
++	ZEND_ASSERT(length_len <= pack_len);
++	if (length > pack_len - length_len) {
+ 		ps_fetch_over_read_error(row TSRMLS_CC);
+ 		return 1;
+ 	}
+@@ -278,7 +280,7 @@ ps_fetch_time(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_le
+ 	const zend_uchar *p = *row;
+ 	DBG_ENTER("ps_fetch_time");
+ 
+-	if ((length = php_mysqlnd_net_field_length(row))) {
++	if ((length = php_mysqlnd_net_field_length(row, pack_len))) {
+ 		zend_uchar * to;
+ 
+ 		if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+@@ -331,7 +333,7 @@ ps_fetch_date(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_le
+ 	const zend_uchar *p = *row;
+ 	DBG_ENTER("ps_fetch_date");
+ 
+-	if ((length = php_mysqlnd_net_field_length(row))) {
++	if ((length = php_mysqlnd_net_field_length(row, pack_len))) {
+ 		zend_uchar *to;
+ 
+ 		if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+@@ -378,7 +380,7 @@ ps_fetch_datetime(zval * zv, const MYSQLND_FIELD * const field, unsigned int pac
+ 	const zend_uchar *p = *row;
+ 	DBG_ENTER("ps_fetch_datetime");
+ 
+-	if ((length = php_mysqlnd_net_field_length(row))) {
++	if ((length = php_mysqlnd_net_field_length(row, pack_len))) {
+ 		zend_uchar * to;
+ 
+ 		if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+@@ -431,7 +433,7 @@ ps_fetch_string(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_
+ 	  to write \0 to the row buffer
+ 	*/
+ 	const zend_uchar *p = *row;
+-	const unsigned long length = php_mysqlnd_net_field_length(row);
++	const unsigned long length = php_mysqlnd_net_field_length(row, pack_len);
+ 	DBG_ENTER("ps_fetch_string");
+ 	if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+ 		DBG_VOID_RETURN;
+@@ -451,7 +453,7 @@ static void
+ ps_fetch_bit(zval * zv, const MYSQLND_FIELD * const field, unsigned int pack_len, zend_uchar ** row TSRMLS_DC)
+ {
+ 	const zend_uchar *p = *row;
+-	unsigned long length = php_mysqlnd_net_field_length(row);
++	unsigned long length = php_mysqlnd_net_field_length(row, pack_len);
+ 	if (UNEXPECTED(ps_fetch_is_packet_over_read_with_variable_length(pack_len, row, p, length TSRMLS_CC))) {
+ 		return;
+ 	}
+diff --git a/ext/mysqlnd/mysqlnd_wireprotocol.c b/ext/mysqlnd/mysqlnd_wireprotocol.c
+index c02a17c..788cb14 100644
+--- a/ext/mysqlnd/mysqlnd_wireprotocol.c
++++ b/ext/mysqlnd/mysqlnd_wireprotocol.c
+@@ -61,11 +61,18 @@
+ 	}
+ 
+ 
+-#define BAIL_IF_NO_MORE_DATA \
+-	if ((size_t)(p - begin) > packet->header.size) { \
++#define BAIL_PREMATURE_END do { \
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING, "Premature end of data (mysqlnd_wireprotocol.c:%u)", __LINE__); \
+ 		goto premature_end; \
+-	} \
++	} while (0)
++
++/* Bail out unless the packet still has the required number of bytes left to read. */
++#define BAIL_IF_NOT_ENOUGH_DATA_EX(min_required_bytes) \
++	if (UNEXPECTED((size_t)(p - begin) + (min_required_bytes) > packet->header.size)) { \
++		BAIL_PREMATURE_END; \
++	}
++
++#define BAIL_IF_NOT_ENOUGH_DATA BAIL_IF_NOT_ENOUGH_DATA_EX(1)
+ 
+ 
+ static const char *unknown_sqlstate= "HY000";
+@@ -129,10 +136,14 @@ static enum_mysqlnd_collected_stats packet_type_to_statistic_packet_count[PROT_L
+ /* {{{ php_mysqlnd_net_field_length
+    Get next field's length */
+ unsigned long
+-php_mysqlnd_net_field_length(zend_uchar **packet)
++php_mysqlnd_net_field_length(zend_uchar **packet, size_t remaining_size)
+ {
+ 	register zend_uchar *p= (zend_uchar *)*packet;
+ 
++	if (UNEXPECTED(remaining_size == 0)) {
++		return MYSQLND_INVALID_NET_FIELD_LENGTH;
++	}
++
+ 	if (*p < 251) {
+ 		(*packet)++;
+ 		return (unsigned long) *p;
+@@ -143,14 +154,23 @@ php_mysqlnd_net_field_length(zend_uchar **packet)
+ 			(*packet)++;
+ 			return MYSQLND_NULL_LENGTH;
+ 		case 252:
+-			(*packet) += 3;
+-			return (unsigned long) uint2korr(p+1);
++			if (EXPECTED(remaining_size >= 3)) {
++				(*packet) += 3;
++				return (unsigned long) uint2korr(p+1);
++			}
++			return MYSQLND_INVALID_NET_FIELD_LENGTH;
+ 		case 253:
+-			(*packet) += 4;
+-			return (unsigned long) uint3korr(p+1);
++			if (EXPECTED(remaining_size >= 4)) {
++				(*packet) += 4;
++				return (unsigned long) uint3korr(p+1);
++			}
++			return MYSQLND_INVALID_NET_FIELD_LENGTH;
+ 		default:
+-			(*packet) += 9;
+-			return (unsigned long) uint4korr(p+1);
++			if (EXPECTED(remaining_size >= 9)) {
++				(*packet) += 9;
++				return (unsigned long) uint4korr(p+1);
++			}
++			return MYSQLND_INVALID_NET_FIELD_LENGTH;
+ 	}
+ }
+ /* }}} */
+@@ -158,29 +178,53 @@ php_mysqlnd_net_field_length(zend_uchar **packet)
+ 
+ /* {{{ php_mysqlnd_net_field_length_ll
+    Get next field's length */
+-uint64_t
+-php_mysqlnd_net_field_length_ll(zend_uchar **packet)
++MYSQLND_OPTIONAL_UINT64_T
++php_mysqlnd_net_field_length_ll(zend_uchar **packet, size_t remaining_size)
+ {
+ 	register zend_uchar *p= (zend_uchar *)*packet;
++	MYSQLND_OPTIONAL_UINT64_T result;
++
++	result.has_value = FALSE;
++	result.value = 0;
++
++	if (UNEXPECTED(remaining_size == 0)) {
++		return result;
++	}
+ 
+ 	if (*p < 251) {
+ 		(*packet)++;
+-		return (uint64_t) *p;
++		result.value = (uint64_t) *p;
++		result.has_value = TRUE;
++		return result;
+ 	}
+ 
+ 	switch (*p) {
+ 		case 251:
+ 			(*packet)++;
+-			return (uint64_t) MYSQLND_NULL_LENGTH;
++			result.value = (uint64_t) MYSQLND_NULL_LENGTH;
++			result.has_value = TRUE;
++			return result;
+ 		case 252:
+-			(*packet) += 3;
+-			return (uint64_t) uint2korr(p + 1);
++			if (EXPECTED(remaining_size >= 3)) {
++				(*packet) += 3;
++				result.value = (uint64_t) uint2korr(p + 1);
++				result.has_value = TRUE;
++			}
++			return result;
+ 		case 253:
+-			(*packet) += 4;
+-			return (uint64_t) uint3korr(p + 1);
++			if (EXPECTED(remaining_size >= 4)) {
++				(*packet) += 4;
++				result.value = (uint64_t) uint3korr(p + 1);
++				result.has_value = TRUE;
++			}
++			return result;
+ 		default:
+-			(*packet) += 9;
+-			return (uint64_t) uint8korr(p + 1);
++			if (EXPECTED(remaining_size >= 9)) {
++				(*packet) += 9;
++				result.value = (uint64_t) uint8korr(p + 1);
++				result.has_value = TRUE;
++			}
++			return result;
+ 	}
+ }
+ /* }}} */
+@@ -326,27 +370,20 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	zend_uchar *p = buf;
+ 	zend_uchar *begin = buf;
+ 	zend_uchar *pad_start = NULL;
++	const char *version_nul_byte;
+ 	MYSQLND_PACKET_GREET *packet= (MYSQLND_PACKET_GREET *) _packet;
+ 
+ 	DBG_ENTER("php_mysqlnd_greet_read");
+ 
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, sizeof(buf), "greeting", PROT_GREET_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	packet->auth_plugin_data = packet->intern_auth_plugin_data;
+ 	packet->auth_plugin_data_len = sizeof(packet->intern_auth_plugin_data);
+ 
+-	if (packet->header.size < sizeof(buf)) {
+-		/*
+-		  Null-terminate the string, so strdup can work even if the packets have a string at the end,
+-		  which is not ASCIIZ
+-		*/
+-		buf[packet->header.size] = '\0'; 
+-	}
+-
+ 	packet->protocol_version = uint1korr(p);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	if (ERROR_MARKER == packet->protocol_version) {
+ 		php_mysqlnd_read_error_from_line(p, packet->header.size - 1,
+@@ -364,38 +401,37 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		DBG_RETURN(PASS);
+ 	}
+ 
+-	packet->server_version = estrdup((char *)p);
+-	p+= strlen(packet->server_version) + 1; /* eat the '\0' */
+-	BAIL_IF_NO_MORE_DATA;
++	/* This server version string MUST be NUL terminated, search for a NUL byte in the remaining space. */
++	version_nul_byte = memchr(p, '\0', packet->header.size - (p - begin));
++	if (!version_nul_byte) {
++		BAIL_PREMATURE_END;
++	}
++	packet->server_version = estrndup((char *) p, version_nul_byte - (const char *) p);
++	p = (zend_uchar *) version_nul_byte + 1; /* eat the '\0' */
++
++	BAIL_IF_NOT_ENOUGH_DATA_EX(4 + SCRAMBLE_LENGTH_323 + 1 + 2 + 1 + 2 + 13);
+ 
+ 	packet->thread_id = uint4korr(p);
+ 	p+=4;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	memcpy(packet->auth_plugin_data, p, SCRAMBLE_LENGTH_323);
+ 	p+= SCRAMBLE_LENGTH_323;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	/* pad1 */
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	packet->server_capabilities = uint2korr(p);
+ 	p+= 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	packet->charset_no = uint1korr(p);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	packet->server_status = uint2korr(p);
+ 	p+= 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	/* pad2 */
+ 	pad_start = p;
+ 	p+= 13;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	if ((size_t) (p - buf) < packet->header.size) {
+ 		/* auth_plugin_data is split into two parts */
+@@ -416,8 +452,13 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		/* And a length of the server scramble in one byte */
+ 		packet->auth_plugin_data_len = uint1korr(pad_start + 2);
+ 		if (packet->auth_plugin_data_len > SCRAMBLE_LENGTH) {
++			zend_uchar * new_auth_plugin_data;
++
++			/* the rest of the scramble has to be in the packet */
++			BAIL_IF_NOT_ENOUGH_DATA_EX(packet->auth_plugin_data_len - SCRAMBLE_LENGTH);
++
+ 			/* more data*/
+-			zend_uchar * new_auth_plugin_data = emalloc(packet->auth_plugin_data_len);
++			new_auth_plugin_data = emalloc(packet->auth_plugin_data_len);
+ 			if (!new_auth_plugin_data) {
+ 				goto premature_end;
+ 			}
+@@ -433,11 +474,14 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	if (packet->server_capabilities & CLIENT_PLUGIN_AUTH) {
+ 		size_t remaining_size;
+ 
+-		BAIL_IF_NO_MORE_DATA;
++		/* This is actually checked above and it needs to pass to set extended server capabilities
++		 * so it should never bail. */
++		BAIL_IF_NOT_ENOUGH_DATA;
+ 		/* The server is 5.5.x and supports authentication plugins */
+ 		remaining_size = packet->header.size - (size_t)(p - buf);
+ 		if (remaining_size == 0) {
+-			/* Might be better to fail but this will fail anyway */
++			/* This should never happen as the size should be at least 1 but it is kept just in
++			 * case something above changes. */
+ 			packet->auth_protocol = estrdup("");
+ 		} else {
+ 			/* Check if NUL present */
+@@ -472,9 +516,8 @@ php_mysqlnd_greet_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 
+ 	DBG_RETURN(PASS);
+ premature_end:
+-	DBG_ERR_FMT("GREET packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "GREET packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("GREET packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "GREET packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -681,7 +724,7 @@ php_mysqlnd_auth_response_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_D
+ 	/* leave space for terminating safety \0 */
+ 	buf_len--;
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, buf_len, "OK", PROT_OK_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	/*
+ 	  zero-terminate the buffer for safety. We are sure there is place for the \0
+@@ -692,7 +735,7 @@ php_mysqlnd_auth_response_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_D
+ 	/* Should be always 0x0 or ERROR_MARKER for error */
+ 	packet->response_code = uint1korr(p);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	if (ERROR_MARKER == packet->response_code) {
+ 		php_mysqlnd_read_error_from_line(p, packet->header.size - 1,
+@@ -704,9 +747,14 @@ php_mysqlnd_auth_response_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_D
+ 	if (0xFE == packet->response_code) {
+ 		/* Authentication Switch Response */
+ 		if (packet->header.size > (size_t) (p - buf)) {
+-			packet->new_auth_protocol = mnd_pestrdup((char *)p, FALSE);
+-			packet->new_auth_protocol_len = strlen(packet->new_auth_protocol);
+-			p+= packet->new_auth_protocol_len + 1; /* +1 for the \0 */
++			/* The plugin name MUST be NUL terminated, search for a NUL byte in the remaining space. */
++			const char *auth_protocol_nul_byte = memchr(p, '\0', packet->header.size - (p - buf));
++			if (!auth_protocol_nul_byte) {
++				BAIL_PREMATURE_END;
++			}
++			packet->new_auth_protocol_len = auth_protocol_nul_byte - (const char *) p;
++			packet->new_auth_protocol = mnd_pestrndup((char *) p, packet->new_auth_protocol_len, FALSE);
++			p = (zend_uchar *) auth_protocol_nul_byte + 1; /* eat the '\0' */
+ 
+ 			packet->new_auth_protocol_data_len = packet->header.size - (size_t) (p - buf);
+ 			if (packet->new_auth_protocol_data_len) {
+@@ -717,26 +765,36 @@ php_mysqlnd_auth_response_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_D
+ 			DBG_INF_FMT("Server salt : [%d][%.*s]", packet->new_auth_protocol_data_len, packet->new_auth_protocol_data_len, packet->new_auth_protocol_data);
+ 		}
+ 	} else {
+-		/* Everything was fine! */
+-		packet->affected_rows  = php_mysqlnd_net_field_length_ll(&p);
+-		BAIL_IF_NO_MORE_DATA;
++		MYSQLND_OPTIONAL_UINT64_T len_ll;
+ 
+-		packet->last_insert_id = php_mysqlnd_net_field_length_ll(&p);
+-		BAIL_IF_NO_MORE_DATA;
++		/* Everything was fine! */
++		len_ll = php_mysqlnd_net_field_length_ll(&p, packet->header.size - (p - begin));
++		if (UNEXPECTED(!len_ll.has_value)) {
++			BAIL_PREMATURE_END;
++		}
++		packet->affected_rows = len_ll.value;
++
++		len_ll = php_mysqlnd_net_field_length_ll(&p, packet->header.size - (p - begin));
++		if (UNEXPECTED(!len_ll.has_value)) {
++			BAIL_PREMATURE_END;
++		}
++		packet->last_insert_id = len_ll.value;
++
++		BAIL_IF_NOT_ENOUGH_DATA_EX(4);
+ 
+ 		packet->server_status = uint2korr(p);
+ 		p+= 2;
+-		BAIL_IF_NO_MORE_DATA;
+ 
+ 		packet->warning_count = uint2korr(p);
+ 		p+= 2;
+-		BAIL_IF_NO_MORE_DATA;
+ 
+ 		/* There is a message */
+-		if (packet->header.size > (size_t) (p - buf) && (i = php_mysqlnd_net_field_length(&p))) {
+-			/* p can get past packet size when getting field length so it needs to be checked first
+-			 * and after that it can be checked that the i is not greater than the packet size */
+-			if ((p - buf) > packet->header.size || packet->header.size - (p - buf) < i) {
++		if (packet->header.size > (size_t) (p - buf) && (i = php_mysqlnd_net_field_length(&p, packet->header.size - (p - begin)))) {
++			/* In older versions of mysqlnd we had to perform an extra check because reading the field length
++			 * could overread the OK packet. Now reading the length won't go out of bounds and we only have
++			 * to check whether the message length is in bounds. */
++			ZEND_ASSERT((size_t) (p - buf) <= packet->header.size);
++			if (packet->header.size - (p - buf) < i) {
+ 				DBG_ERR_FMT("OK packet message length is past the packet size");
+ 				php_error_docref(NULL TSRMLS_CC, E_WARNING, "OK packet message length is past the packet size");
+ 				DBG_RETURN(FAIL);
+@@ -755,9 +813,8 @@ php_mysqlnd_auth_response_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_D
+ 
+ 	DBG_RETURN(PASS);
+ premature_end:
+-	DBG_ERR_FMT("OK packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "AUTH_RESPONSE packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("OK packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "AUTH_RESPONSE packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -845,17 +902,18 @@ php_mysqlnd_ok_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	zend_uchar *p = buf;
+ 	zend_uchar *begin = buf;
+ 	unsigned long i;
++	MYSQLND_OPTIONAL_UINT64_T len_ll;
+ 	register MYSQLND_PACKET_OK *packet= (MYSQLND_PACKET_OK *) _packet;
+ 
+ 	DBG_ENTER("php_mysqlnd_ok_read");
+ 
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, buf_len, "OK", PROT_OK_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	/* Should be always 0x0 or ERROR_MARKER for error */
+ 	packet->field_count = uint1korr(p);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	if (ERROR_MARKER == packet->field_count) {
+ 		php_mysqlnd_read_error_from_line(p, packet->header.size - 1,
+@@ -866,19 +924,25 @@ php_mysqlnd_ok_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		DBG_RETURN(PASS);
+ 	}
+ 	/* Everything was fine! */
+-	packet->affected_rows  = php_mysqlnd_net_field_length_ll(&p);
+-	BAIL_IF_NO_MORE_DATA;
++	len_ll = php_mysqlnd_net_field_length_ll(&p, packet->header.size - (p - begin));
++	if (UNEXPECTED(!len_ll.has_value)) {
++		BAIL_PREMATURE_END;
++	}
++	packet->affected_rows = len_ll.value;
+ 
+-	packet->last_insert_id = php_mysqlnd_net_field_length_ll(&p);
+-	BAIL_IF_NO_MORE_DATA;
++	len_ll = php_mysqlnd_net_field_length_ll(&p, packet->header.size - (p - begin));
++	if (UNEXPECTED(!len_ll.has_value)) {
++		BAIL_PREMATURE_END;
++	}
++	packet->last_insert_id = len_ll.value;
++
++	BAIL_IF_NOT_ENOUGH_DATA_EX(4);
+ 
+ 	packet->server_status = uint2korr(p);
+ 	p+= 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	packet->warning_count = uint2korr(p);
+ 	p+= 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	/* There is a message */
+ 	if (packet->header.size > (size_t) (p - buf)) {
+@@ -888,7 +952,10 @@ php_mysqlnd_ok_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 			goto premature_end;
+ 		}
+ 	}
+-	if (packet->header.size > (size_t) (p - buf) && (i = php_mysqlnd_net_field_length(&p))) {
++	if (packet->header.size > (size_t) (p - buf) && (i = php_mysqlnd_net_field_length(&p, packet->header.size - (p - begin)))) {
++		if (UNEXPECTED(i == MYSQLND_INVALID_NET_FIELD_LENGTH)) {
++			BAIL_PREMATURE_END;
++		}
+ 		if (i > packet->header.size - (size_t) (p - buf)) {
+ 			goto premature_end;
+ 		}
+@@ -903,13 +970,10 @@ php_mysqlnd_ok_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 				packet->affected_rows, packet->last_insert_id, packet->server_status,
+ 				packet->warning_count);
+ 
+-	BAIL_IF_NO_MORE_DATA;
+-
+ 	DBG_RETURN(PASS);
+ premature_end:
+-	DBG_ERR_FMT("OK packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "OK packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("OK packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "OK packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -950,12 +1014,12 @@ php_mysqlnd_eof_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	DBG_ENTER("php_mysqlnd_eof_read");
+ 
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, buf_len, "EOF", PROT_EOF_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	/* Should be always EODATA_MARKER */
+ 	packet->field_count = uint1korr(p);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	if (ERROR_MARKER == packet->field_count) {
+ 		php_mysqlnd_read_error_from_line(p, packet->header.size - 1,
+@@ -971,28 +1035,25 @@ php_mysqlnd_eof_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		according to the Docs@Forge!!!
+ 	*/
+ 	if (packet->header.size > 1) {
++		BAIL_IF_NOT_ENOUGH_DATA_EX(4);
++
+ 		packet->warning_count = uint2korr(p);
+ 		p+= 2;
+-		BAIL_IF_NO_MORE_DATA;
+ 
+ 		packet->server_status = uint2korr(p);
+ 		p+= 2;
+-		BAIL_IF_NO_MORE_DATA;
+ 	} else {
+ 		packet->warning_count = 0;
+ 		packet->server_status = 0;
+ 	}
+ 
+-	BAIL_IF_NO_MORE_DATA;
+-
+ 	DBG_INF_FMT("EOF packet: fields=%u status=%u warnings=%u",
+ 				packet->field_count, packet->server_status, packet->warning_count);
+ 
+ 	DBG_RETURN(PASS);
+ premature_end:
+-	DBG_ERR_FMT("EOF packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "EOF packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("EOF packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "EOF packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -1096,12 +1157,14 @@ php_mysqlnd_rset_header_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	zend_uchar *p = buf;
+ 	zend_uchar *begin = buf;
+ 	size_t len;
++	unsigned long field_count;
++	MYSQLND_OPTIONAL_UINT64_T len_ll;
+ 	MYSQLND_PACKET_RSET_HEADER *packet= (MYSQLND_PACKET_RSET_HEADER *) _packet;
+ 
+ 	DBG_ENTER("php_mysqlnd_rset_header_read");
+ 
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, buf_len, "resultset header", PROT_RSET_HEADER_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	/*
+ 	  Don't increment. First byte is ERROR_MARKER on error, but otherwise is starting byte
+@@ -1110,7 +1173,7 @@ php_mysqlnd_rset_header_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	if (ERROR_MARKER == *p) {
+ 		/* Error */
+ 		p++;
+-		BAIL_IF_NO_MORE_DATA;
++		BAIL_IF_NOT_ENOUGH_DATA;
+ 		php_mysqlnd_read_error_from_line(p, packet->header.size - 1,
+ 										 packet->error_info.error, sizeof(packet->error_info.error),
+ 										 &packet->error_info.error_no, packet->error_info.sqlstate
+@@ -1119,8 +1182,11 @@ php_mysqlnd_rset_header_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		DBG_RETURN(PASS);
+ 	}
+ 
+-	packet->field_count = php_mysqlnd_net_field_length(&p);
+-	BAIL_IF_NO_MORE_DATA;
++	field_count = php_mysqlnd_net_field_length(&p, packet->header.size - (p - begin));
++	if (UNEXPECTED(field_count == MYSQLND_INVALID_NET_FIELD_LENGTH)) {
++		BAIL_PREMATURE_END;
++	}
++	packet->field_count = field_count;
+ 
+ 	switch (packet->field_count) {
+ 		case MYSQLND_NULL_LENGTH:
+@@ -1128,7 +1194,7 @@ php_mysqlnd_rset_header_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 			/*
+ 			  First byte in the packet is the field count.
+ 			  Thus, the name is size - 1. And we add 1 for a trailing \0.
+-			  Because we have BAIL_IF_NO_MORE_DATA before the switch, we are guaranteed
++			  Because we have BAIL_IF_NOT_ENOUGH_DATA before the switch, we are guaranteed
+ 			  that packet->header.size is > 0. Which means that len can't underflow, that
+ 			  would lead to 0 byte allocation but 2^32 or 2^64 bytes copied.
+ 			*/
+@@ -1145,24 +1211,34 @@ php_mysqlnd_rset_header_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 			break;
+ 		case 0x00:
+ 			DBG_INF("UPSERT");
+-			packet->affected_rows = php_mysqlnd_net_field_length_ll(&p);
+-			BAIL_IF_NO_MORE_DATA;
+ 
+-			packet->last_insert_id = php_mysqlnd_net_field_length_ll(&p);
+-			BAIL_IF_NO_MORE_DATA;
++			len_ll = php_mysqlnd_net_field_length_ll(&p, packet->header.size - (p - begin));
++			if (UNEXPECTED(!len_ll.has_value)) {
++				BAIL_PREMATURE_END;
++			}
++			packet->affected_rows = len_ll.value;
++
++			len_ll = php_mysqlnd_net_field_length_ll(&p, packet->header.size - (p - begin));
++			if (UNEXPECTED(!len_ll.has_value)) {
++				BAIL_PREMATURE_END;
++			}
++			packet->last_insert_id = len_ll.value;
++
++			BAIL_IF_NOT_ENOUGH_DATA_EX(4);
+ 
+ 			packet->server_status = uint2korr(p);
+ 			p+=2;
+-			BAIL_IF_NO_MORE_DATA;
+ 
+ 			packet->warning_count = uint2korr(p);
+ 			p+=2;
+-			BAIL_IF_NO_MORE_DATA;
++
++			len = php_mysqlnd_net_field_length(&p, packet->header.size - (p - begin));
++
+ 			/* Check for additional textual data */
+-			if (packet->header.size  > (size_t) (p - buf) && (len = php_mysqlnd_net_field_length(&p))) {
+-				/* p can get past packet size when getting field length so it needs to be checked first
+-				 * and after that it can be checked that the len is not greater than the packet size */
+-				if ((p - buf) > packet->header.size || packet->header.size - (p - buf) < len) {
++			if (len && len != MYSQLND_INVALID_NET_FIELD_LENGTH) {
++				/* This checks both whether reading the len was successful
++				 * and that the len is not greater than the packet size */
++				if (packet->header.size - (p - buf) < len) {
+ 					size_t local_file_name_over_read = ((p - buf) - packet->header.size) + len;
+ 					DBG_ERR_FMT("RSET_HEADER packet additional data length is past %zu bytes the packet size",
+ 						local_file_name_over_read);
+@@ -1190,13 +1266,11 @@ php_mysqlnd_rset_header_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 			/* Result set */
+ 			break;
+ 	}
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	DBG_RETURN(ret);
+ premature_end:
+-	DBG_ERR_FMT("RSET_HEADER packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "RSET_HEADER packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("RSET_HEADER packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "RSET_HEADER packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -1259,11 +1333,11 @@ php_mysqlnd_rset_field_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		DBG_RETURN(PASS);
+ 	}
+ 
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 	if (ERROR_MARKER == *p) {
+ 		/* Error */
+ 		p++;
+-		BAIL_IF_NO_MORE_DATA;
++		BAIL_IF_NOT_ENOUGH_DATA;
+ 		php_mysqlnd_read_error_from_line(p, packet->header.size - 1,
+ 										 packet->error_info.error, sizeof(packet->error_info.error),
+ 										 &packet->error_info.error_no, packet->error_info.sqlstate
+@@ -1280,8 +1354,10 @@ php_mysqlnd_rset_field_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	meta = packet->metadata;
+ 
+ 	for (i = 0; i < field_count; i += 2) {
+-		len = php_mysqlnd_net_field_length(&p);
+-		BAIL_IF_NO_MORE_DATA;
++		len = php_mysqlnd_net_field_length(&p, packet->header.size - (size_t)(p - begin));
++		if (len == MYSQLND_INVALID_NET_FIELD_LENGTH || len > packet->header.size - (size_t)(p - begin)) {
++			goto faulty_or_fake;
++		}
+ 		switch ((len)) {
+ 			case 0:
+ 				*(const char **)(((char*)meta) + rset_field_offsets[i]) = mysqlnd_empty_string;
+@@ -1296,40 +1372,36 @@ php_mysqlnd_rset_field_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 				total_len += len + 1;
+ 				break;
+ 		}
+-		BAIL_IF_NO_MORE_DATA;
+ 	}
+ 
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 	/* 1 byte length */
+ 	if (12 != *p) {
+ 		DBG_ERR_FMT("Protocol error. Server sent false length. Expected 12 got %d", (int) *p);
+ 		php_error_docref(NULL TSRMLS_CC, E_WARNING, "Protocol error. Server sent false length. Expected 12");
+ 	}
++
++	/* the length byte and the 12 fixed bytes that follow */
++	BAIL_IF_NOT_ENOUGH_DATA_EX(1 + 2 + 4 + 1 + 2 + 1 + 2);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	meta->charsetnr = uint2korr(p);
+ 	p += 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	meta->length = uint4korr(p);
+ 	p += 4;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	meta->type = uint1korr(p);
+ 	p += 1;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	meta->flags = uint2korr(p);
+ 	p += 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	meta->decimals = uint1korr(p);
+ 	p += 1;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	/* 2 byte filler */
+ 	p +=2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	/* Should we set NUM_FLAG (libmysql does it) ? */
+ 	if (
+@@ -1348,10 +1420,10 @@ php_mysqlnd_rset_field_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	  but its length must not point past the end of the packet.
+ 	*/
+ 	if (packet->header.size > (size_t) (p - buf) &&
+-		(len = php_mysqlnd_net_field_length(&p)) &&
++		(len = php_mysqlnd_net_field_length(&p, packet->header.size - (p - begin))) &&
+ 		len != MYSQLND_NULL_LENGTH)
+ 	{
+-		BAIL_IF_NO_MORE_DATA;
++		/* also catches MYSQLND_INVALID_NET_FIELD_LENGTH */
+ 		if ((size_t) (p - buf) > packet->header.size || packet->header.size - (p - buf) < len) {
+ 			DBG_ERR_FMT("Protocol error. Field default value length is past the packet size");
+ 			php_error_docref(NULL TSRMLS_CC, E_WARNING,
+@@ -1433,9 +1505,8 @@ faulty_or_fake:
+ 					 " The server is faulty");
+ 	DBG_RETURN(FAIL);
+ premature_end:
+-	DBG_ERR_FMT("RSET field packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "Result set field packet "MYSQLND_SZ_T_SPEC" bytes "
+-			 		"shorter than expected", p - begin - packet->header.size);
++	DBG_ERR_FMT("RSET field packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "Result set field packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -1693,9 +1764,9 @@ php_mysqlnd_rowp_read_text_protocol_aux(MYSQLND_MEMORY_POOL_CHUNK * row_buffer,
+ 		/* Don't reverse the order. It is significant!*/
+ 		zend_uchar *this_field_len_pos = p;
+ 		/* php_mysqlnd_net_field_length() call should be after *this_field_len_pos = p; */
+-		const unsigned long len = php_mysqlnd_net_field_length(&p);
++		const unsigned long len = php_mysqlnd_net_field_length(&p, packet_end - p);
+ 
+-		if (len != MYSQLND_NULL_LENGTH && (p > packet_end || len > (size_t) (packet_end - p))) {
++		if (len != MYSQLND_NULL_LENGTH && len > (size_t) (packet_end - p)) {
+ 			php_error_docref(NULL TSRMLS_CC, E_WARNING, "Malformed server packet. Field length pointing after end of packet");
+ 			for (; current_field < end_field; current_field++) {
+ 				ZVAL_NULL(*current_field);
+@@ -1935,7 +2006,8 @@ php_mysqlnd_rowp_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	} else if (EODATA_MARKER == *p && data_size < 8) { /* EOF */
+ 		packet->eof = TRUE;
+ 		p++;
+-		if (data_size > 1) {
++		/* the marker is followed by 2 bytes of warnings and 2 bytes of status */
++		if (data_size >= 5) {
+ 			packet->warning_count = uint2korr(p);
+ 			p += 2;
+ 			packet->server_status = uint2korr(p);
+@@ -2064,12 +2136,12 @@ php_mysqlnd_prepare_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	DBG_ENTER("php_mysqlnd_prepare_read");
+ 
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, buf_len, "prepare", PROT_PREPARE_RESP_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	data_size = packet->header.size;
+ 	packet->error_code = uint1korr(p);
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	if (ERROR_MARKER == packet->error_code) {
+ 		php_mysqlnd_read_error_from_line(p, data_size - 1,
+@@ -2089,23 +2161,23 @@ php_mysqlnd_prepare_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 		DBG_RETURN(FAIL);
+ 	}
+ 
++	BAIL_IF_NOT_ENOUGH_DATA_EX(8);
++
+ 	packet->stmt_id = uint4korr(p);
+ 	p += 4;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	/* Number of columns in result set */
+ 	packet->field_count = uint2korr(p);
+ 	p += 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	packet->param_count = uint2korr(p);
+ 	p += 2;
+-	BAIL_IF_NO_MORE_DATA;
+ 
+ 	if (data_size > 9) {
++		BAIL_IF_NOT_ENOUGH_DATA_EX(3);
++
+ 		/* 0x0 filler sent by the server for 5.0+ clients */
+ 		p++;
+-		BAIL_IF_NO_MORE_DATA;
+ 
+ 		packet->warning_count = uint2korr(p);
+ 	}
+@@ -2113,13 +2185,10 @@ php_mysqlnd_prepare_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	DBG_INF_FMT("Prepare packet read: stmt_id=%u fields=%u params=%u",
+ 				packet->stmt_id, packet->field_count, packet->param_count);
+ 
+-	BAIL_IF_NO_MORE_DATA;
+-
+ 	DBG_RETURN(PASS);
+ premature_end:
+-	DBG_ERR_FMT("PREPARE packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "PREPARE packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("PREPARE packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "PREPARE packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -2151,7 +2220,7 @@ php_mysqlnd_chg_user_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 	DBG_ENTER("php_mysqlnd_chg_user_read");
+ 
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, buf_len, "change user response", PROT_CHG_USER_RESP_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	/*
+ 	  Don't increment. First byte is ERROR_MARKER on error, but otherwise is starting byte
+@@ -2176,11 +2245,16 @@ php_mysqlnd_chg_user_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 										 packet->error_info.sqlstate
+ 										 TSRMLS_CC);
+ 	}
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 	if (packet->response_code == 0xFE && packet->header.size > (size_t) (p - buf)) {
+-		packet->new_auth_protocol = mnd_pestrdup((char *)p, FALSE);
+-		packet->new_auth_protocol_len = strlen(packet->new_auth_protocol);
+-		p+= packet->new_auth_protocol_len + 1; /* +1 for the \0 */
++		/* The plugin name MUST be NUL terminated, search for a NUL byte in the remaining space. */
++		const char *auth_protocol_nul_byte = memchr(p, '\0', packet->header.size - (p - buf));
++		if (!auth_protocol_nul_byte) {
++			BAIL_PREMATURE_END;
++		}
++		packet->new_auth_protocol_len = auth_protocol_nul_byte - (const char *) p;
++		packet->new_auth_protocol = mnd_pestrndup((char *) p, packet->new_auth_protocol_len, FALSE);
++		p = (zend_uchar *) auth_protocol_nul_byte + 1; /* eat the '\0' */
+ 		packet->new_auth_protocol_data_len = packet->header.size - (size_t) (p - buf);
+ 		if (packet->new_auth_protocol_data_len) {
+ 			packet->new_auth_protocol_data = mnd_emalloc(packet->new_auth_protocol_data_len);
+@@ -2192,9 +2266,8 @@ php_mysqlnd_chg_user_read(void * _packet, MYSQLND_CONN_DATA * conn TSRMLS_DC)
+ 
+ 	DBG_RETURN(PASS);
+ premature_end:
+-	DBG_ERR_FMT("CHANGE_USER packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "CHANGE_USER packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-						 p - begin - packet->header.size);
++	DBG_ERR_FMT("CHANGE_USER packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "CHANGE_USER packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+@@ -2269,10 +2342,10 @@ php_mysqlnd_sha256_pk_request_response_read(void * _packet, MYSQLND_CONN_DATA *
+ 
+ 	/* leave space for terminating safety \0 */
+ 	PACKET_READ_HEADER_AND_BODY(packet, conn, buf, sizeof(buf), "SHA256_PK_REQUEST_RESPONSE", PROT_SHA256_PK_REQUEST_RESPONSE_PACKET);
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	p++;
+-	BAIL_IF_NO_MORE_DATA;
++	BAIL_IF_NOT_ENOUGH_DATA;
+ 
+ 	packet->public_key_len = packet->header.size - (p - buf);
+ 	packet->public_key = mnd_emalloc(packet->public_key_len + 1);
+@@ -2282,9 +2355,8 @@ php_mysqlnd_sha256_pk_request_response_read(void * _packet, MYSQLND_CONN_DATA *
+ 	DBG_RETURN(PASS);
+ 
+ premature_end:
+-	DBG_ERR_FMT("OK packet %d bytes shorter than expected", p - begin - packet->header.size);
+-	php_error_docref(NULL TSRMLS_CC, E_WARNING, "SHA256_PK_REQUEST_RESPONSE packet "MYSQLND_SZ_T_SPEC" bytes shorter than expected",
+-					 p - begin - packet->header.size);
++	DBG_ERR_FMT("OK packet shorter than expected");
++	php_error_docref(NULL TSRMLS_CC, E_WARNING, "SHA256_PK_REQUEST_RESPONSE packet shorter than expected");
+ 	DBG_RETURN(FAIL);
+ }
+ /* }}} */
+diff --git a/ext/mysqlnd/mysqlnd_wireprotocol.h b/ext/mysqlnd/mysqlnd_wireprotocol.h
+index 88812de..6810517 100644
+--- a/ext/mysqlnd/mysqlnd_wireprotocol.h
++++ b/ext/mysqlnd/mysqlnd_wireprotocol.h
+@@ -300,7 +300,18 @@ typedef struct  st_mysqlnd_packet_sha256_pk_request_response {
+ 
+ PHPAPI void php_mysqlnd_scramble(zend_uchar * const buffer, const zend_uchar * const scramble, const zend_uchar * const pass, size_t pass_len);
+ 
+-unsigned long	php_mysqlnd_net_field_length(zend_uchar **packet);
++/* The following structure implements an optional value,
++ * which forces the caller to check if the value was correctly read, for safety reasons. */
++typedef struct st_mysqlnd_optional_uint64_t {
++	uint64_t value;
++	zend_bool has_value;
++} MYSQLND_OPTIONAL_UINT64_T;
++
++/* must not be equal to MYSQLND_NULL_LENGTH, but larger than 2**24 */
++#define MYSQLND_INVALID_NET_FIELD_LENGTH ((unsigned long) -2)
++
++/* Returns MYSQLND_INVALID_NET_FIELD_LENGTH on error */
++unsigned long	php_mysqlnd_net_field_length(zend_uchar **packet, size_t remaining_size);
+ zend_uchar *	php_mysqlnd_net_store_length(zend_uchar *packet, uint64_t length);
+ size_t			php_mysqlnd_net_store_length_size(uint64_t length);
+ 

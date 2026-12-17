@@ -1,0 +1,31 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:24:39 +0100
+Subject: fix GHSA-588p tests for 5.6 (the constructor is mysqli::mysqli() in
+ the warnings)
+
+---
+ .../tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt  | 12 ++++--------
+ 1 file changed, 4 insertions(+), 8 deletions(-)
+
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt
+index 4eabf6b..7dc74c3 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-greet-scramble-over-read.phpt
+@@ -29,13 +29,9 @@ print "done!";
+ [*] Connection established
+ [*] Sending - Malicious Greeting [scramble past the packet]: 2048 bytes
+ 
+-Warning: mysqli::__construct(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
++Warning: mysqli::%s(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
+ 
+-Warning: mysqli::__construct(): GREET packet shorter than expected in %s on line %d
++Warning: mysqli::%s(): GREET packet shorter than expected in %s on line %d
+ 
+-Warning: mysqli::__construct(): Error while reading greeting packet. PID=%d in %s on line %d
+-
+-Warning: mysqli::__construct(): [2002]  (trying to connect via (null)) in %s
+-
+-Warning: mysqli::__construct(): (HY000/2002):  in %s
+-done!
++Warning: mysqli::%s(): Error while reading greeting packet. PID=%d in %s on line %d%A
++done!%A

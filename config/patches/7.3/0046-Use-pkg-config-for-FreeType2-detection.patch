@@ -3,14 +3,14 @@ Date: Mon, 22 Oct 2018 06:54:31 +0000
 Subject: Use pkg-config for FreeType2 detection
 
 ---
- ext/gd/config.m4 | 32 ++++++++++++++++++++------------
- 1 file changed, 20 insertions(+), 12 deletions(-)
+ ext/gd/config.m4 | 33 ++++++++++++++++++++-------------
+ 1 file changed, 20 insertions(+), 13 deletions(-)
 
 diff --git a/ext/gd/config.m4 b/ext/gd/config.m4
-index 498d870..d28c6ae 100644
+index 498d870..6bceead 100644
 --- a/ext/gd/config.m4
 +++ b/ext/gd/config.m4
-@@ -184,20 +184,28 @@ AC_DEFUN([PHP_GD_XPM],[
+@@ -184,20 +184,27 @@ AC_DEFUN([PHP_GD_XPM],[
  AC_DEFUN([PHP_GD_FREETYPE2],[
    if test "$PHP_FREETYPE_DIR" != "no"; then
  
@@ -33,7 +33,6 @@ index 498d870..d28c6ae 100644
 +    else
 +      for i in $PHP_FREETYPE_DIR /usr/local /usr; do
 +        if test -f "$i/bin/freetype-config"; then
-+          FREETYPE2_DIR=$i
 +          FREETYPE2_CONFIG="$i/bin/freetype-config"
 +          break
 +        fi
@@ -41,7 +40,7 @@ index 498d870..d28c6ae 100644
  
 -    FREETYPE2_CFLAGS=`$FREETYPE2_CONFIG --cflags`
 -    FREETYPE2_LIBS=`$FREETYPE2_CONFIG --libs`
-+      if test -z "$FREETYPE2_DIR"; then
++      if test -z "$FREETYPE2_CONFIG"; then
 +        AC_MSG_ERROR([freetype-config not found.])
 +      fi
 +
@@ -51,3 +50,12 @@ index 498d870..d28c6ae 100644
  
      PHP_EVAL_INCLINE($FREETYPE2_CFLAGS)
      PHP_EVAL_LIBLINE($FREETYPE2_LIBS, GD_SHARED_LIBADD)
+@@ -288,7 +295,7 @@ dnl enable the support in bundled GD library
+     GDLIB_CFLAGS="$GDLIB_CFLAGS -DHAVE_XPM"
+   fi
+ 
+-  if test -n "$FREETYPE2_DIR"; then
++  if test -n "$FREETYPE2_LIBS"; then
+     AC_DEFINE(HAVE_GD_FREETYPE,   1, [ ])
+     AC_DEFINE(ENABLE_GD_TTF, 1, [ ])
+     GDLIB_CFLAGS="$GDLIB_CFLAGS -DHAVE_LIBFREETYPE -DENABLE_GD_TTF"

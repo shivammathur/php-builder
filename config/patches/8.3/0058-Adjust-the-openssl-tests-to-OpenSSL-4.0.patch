@@ -1,0 +1,109 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 13 Dec 2026 09:30:23 +0100
+Subject: Adjust the openssl tests to OpenSSL 4.0
+
+OpenSSL 4.0 prints serial numbers in decimal and "Full Name:" in the CRL
+distribution points, and it disables explicit EC curves by default.
+Backport of the test changes in upstream fd996798308.
+---
+ ext/openssl/tests/bug28382.phpt                    |  8 +++++++-
+ ext/openssl/tests/ecc_custom_params.phpt           | 24 ++++++++++++++++++++++
+ .../tests/openssl_x509_parse_basic_openssl32.phpt  | 20 ++++++++++++++++--
+ 3 files changed, 49 insertions(+), 3 deletions(-)
+
+diff --git a/ext/openssl/tests/bug28382.phpt b/ext/openssl/tests/bug28382.phpt
+index e284202..7627da2 100644
+--- a/ext/openssl/tests/bug28382.phpt
++++ b/ext/openssl/tests/bug28382.phpt
+@@ -6,6 +6,12 @@
+ <?php
+ $cert = file_get_contents(__DIR__ . "/bug28382cert.txt");
+ $ext = openssl_x509_parse($cert);
++
++if (OPENSSL_VERSION_NUMBER >= 0x40000000) {
++    $extensions = &$ext['extensions'];
++    $extensions['crlDistributionPoints'] = preg_replace('/^Full Name:\R\s*/', '', trim($extensions['crlDistributionPoints']));
++}
++
+ var_dump($ext['extensions']);
+ /*
+  * The reason for %A at the end of crlDistributionPoints and authorityKeyIdentifier is that
+@@ -30,7 +36,7 @@
+   string(59) "B0:A7:FF:F9:41:15:DE:23:39:BD:DD:31:0F:97:A0:B2:A2:74:E0:FC"
+   ["authorityKeyIdentifier"]=>
+   string(%d) "DirName:/C=RO/ST=Romania/L=Craiova/O=Sergiu/OU=Sergiu SRL/CN=Sergiu CA/emailAddress=n_sergiu@hotmail.com
+-serial:00%A"
++serial:%A"
+   ["keyUsage"]=>
+   string(71) "Digital Signature, Non Repudiation, Key Encipherment, Data Encipherment"
+   ["nsBaseUrl"]=>
+diff --git a/ext/openssl/tests/ecc_custom_params.phpt b/ext/openssl/tests/ecc_custom_params.phpt
+index 0c63af1..e3854ee 100644
+--- a/ext/openssl/tests/ecc_custom_params.phpt
++++ b/ext/openssl/tests/ecc_custom_params.phpt
+@@ -5,6 +5,30 @@
+ --SKIPIF--
+ <?php
+ if (!defined("OPENSSL_KEYTYPE_EC")) die("skip EC disabled");
++
++if (OPENSSL_VERSION_NUMBER >= 0x40000000) {
++    $d = hex2bin('8D0AC65AAEA0D6B96254C65817D4A143A9E7A03876F1A37D');
++    $p = hex2bin('BDB6F4FE3E8B1D9E0DA8C0D46F4C318CEFE4AFE3B6B8551F');
++    $a = hex2bin('BB8E5E8FBC115E139FE6A814FE48AAA6F0ADA1AA5DF91985');
++    $b = hex2bin('1854BEBDC31B21B7AEFC80AB0ECD10D5B1B3308E6DBF11C1');
++    $g_x = hex2bin('4AD5F7048DE709AD51236DE65E4D4B482C836DC6E4106640');
++    $g_y = hex2bin('02BB3A02D4AAADACAE24817A4CA3A1B014B5270432DB27D2');
++    $order = hex2bin('BDB6F4FE3E8B1D9E0DA8C0D40FC962195DFAE76F56564677');
++
++    if (@openssl_pkey_new(array(
++        'ec' => array(
++            'p' => $p,
++            'a' => $a,
++            'b' => $b,
++            'order' => $order,
++            'g_x' => $g_x,
++            'g_y' => $g_y,
++            'd' => $d,
++        ),
++    )) === false) {
++        die("skip EC custom params unsupported with OpenSSL 4");
++    }
++}
+ ?>
+ --FILE--
+ <?php
+diff --git a/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt b/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt
+index a0b125f..84415d1 100644
+--- a/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt
++++ b/ext/openssl/tests/openssl_x509_parse_basic_openssl32.phpt
+@@ -8,12 +8,28 @@
+ ?>
+ --FILE--
+ <?php
++function normalize_openssl4_x509_parse_output(array $cert): array {
++    if (OPENSSL_VERSION_NUMBER < 0x40000000 || !isset($cert['serialNumberHex'], $cert['extensions']['authorityKeyIdentifier'])) {
++        return $cert;
++    }
++
++    $serial = strtoupper($cert['serialNumberHex']);
++    if (strlen($serial) % 2) {
++        $serial = '0' . $serial;
++    }
++    $serial = implode(':', str_split($serial, 2));
++    $cert['extensions']['authorityKeyIdentifier'] = preg_replace('/^serial:\d+$/m', 'serial:' . $serial, $cert['extensions']['authorityKeyIdentifier']);
++
++    return $cert;
++}
++
+ $cert = "file://" . __DIR__ . "/cert.crt";
+ 
+ $parsedCert = openssl_x509_parse($cert);
+-var_dump($parsedCert === openssl_x509_parse(openssl_x509_read($cert)));
++$parsedCert = normalize_openssl4_x509_parse_output($parsedCert);
++var_dump($parsedCert === normalize_openssl4_x509_parse_output(openssl_x509_parse(openssl_x509_read($cert))));
+ var_dump($parsedCert);
+-var_dump(openssl_x509_parse($cert, false));
++var_dump(normalize_openssl4_x509_parse_output(openssl_x509_parse($cert, false)));
+ ?>
+ --EXPECTF--
+ bool(true)

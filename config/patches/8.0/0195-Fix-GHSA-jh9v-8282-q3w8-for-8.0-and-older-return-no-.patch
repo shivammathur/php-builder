@@ -1,0 +1,39 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 18:57:38 +0100
+Subject: Fix GHSA-jh9v-8282-q3w8 for 8.0 and older (return no BLOB when the
+ read fails)
+
+PDO does not check the result of get_col(), so the buffer must not be
+returned after a failed isc_get_segment(). Check the error first, as
+8.1 and newer do: seg_len is not valid then, and cur_len can be past
+the end of the buffer.
+---
+ ext/pdo_firebird/firebird_statement.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/ext/pdo_firebird/firebird_statement.c b/ext/pdo_firebird/firebird_statement.c
+index 4f679b3..1e5bfa0 100644
+--- a/ext/pdo_firebird/firebird_statement.c
++++ b/ext/pdo_firebird/firebird_statement.c
+@@ -322,14 +322,17 @@ static int firebird_fetch_blob(pdo_stmt_t *stmt, int colno, char **ptr, /* {{{ *
+ 			stat = isc_get_segment(H->isc_status, &blobh, &seg_len, chunk_size, &(*ptr)[cur_len]);
+ 		}
+ 
+-		/* the server may send fewer bytes than the total length it announced */
+-		*len = cur_len;
+-		(*ptr)[*len++] = '\0';
+-
+ 		if (H->isc_status[0] == 1 && (stat != 0 && stat != isc_segstr_eof && stat != isc_segment)) {
++			/* PDO does not check the result of get_col() */
++			*ptr = NULL;
++			*len = 0;
+ 			H->last_app_error = "Error reading from BLOB";
+ 			goto fetch_blob_end;
+ 		}
++
++		/* the server may send fewer bytes than the total length it announced */
++		*len = cur_len;
++		(*ptr)[cur_len] = '\0';
+ 	}
+ 	result = 1;
+ 

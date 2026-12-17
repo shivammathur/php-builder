@@ -1,0 +1,42 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 13:58:30 +0100
+Subject: fix Apache virtual() test for 7.4 and older (exit in an included
+ script ends the request)
+
+(cherry picked from commit a31a03e7dcc0354b33ec1a86299450db01a85b4d)
+(cherry picked from commit f98b1873bd553d6db9ce9f436210fb6d53588423)
+(cherry picked from commit ceba11b10962e9c1de0cf6029a7597773df1e23a)
+(cherry picked from commit a882fabf169b2f308e0caeca3af228847dc4014b)
+---
+ sapi/apache2handler/tests/virtual.phpt | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/sapi/apache2handler/tests/virtual.phpt b/sapi/apache2handler/tests/virtual.phpt
+index 24ba1a2..832116f 100644
+--- a/sapi/apache2handler/tests/virtual.phpt
++++ b/sapi/apache2handler/tests/virtual.phpt
+@@ -12,9 +12,10 @@ $code = [
+ <?php
+ echo "before\n";
+ var_dump(virtual('/included.php'));
+-var_dump(virtual('/exit.php'));
+ var_dump(virtual('/static.txt'));
+ echo "after\n";
++var_dump(virtual('/exit.php'));
++echo "not reached\n";
+ EOT
+     ,
+     'included.php' => <<<EOT
+@@ -38,11 +39,10 @@ $tester->request()->expectBody([
+     'before',
+     'included',
+     'bool(true)',
+-    'exit',
+-    'bool(true)',
+     'static',
+     'bool(true)',
+     'after',
++    'exit',
+ ]);
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();

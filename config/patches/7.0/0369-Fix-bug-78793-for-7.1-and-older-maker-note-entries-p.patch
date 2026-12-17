@@ -1,0 +1,75 @@
+From: jamalofski <jamal@tantaoui.com>
+Date: Tue, 24 Nov 2026 13:09:41 +0100
+Subject: Fix bug #78793 for 7.1 and older: maker note entries past a guessed
+ offset
+
+5.6 to 7.1 still compile the MN_OFFSET_GUESS code used for Canon maker notes,
+which 7.2 leaves out (134047d). There data_len = value_len - offset_diff
+can be smaller than the offset of an entry, and data_len - offset, which
+the bug #78793 fix passes as IFDlength, wraps: exif_process_IFD_TAG() then
+reads the value of the entry from past the maker note. Such an entry is
+now refused, as the other inconsistent sizes of the maker note.
+
+(cherry picked from commit 4fe696ea3585fa50956f738ff93d0d4637c51961)
+(cherry picked from commit 7f3fed8495e6900a29abbe48aadc9817a8b0ec10)
+---
+ ext/exif/exif.c                    |  5 +++++
+ ext/exif/tests/bug78793_guess.phpt | 33 +++++++++++++++++++++++++++++++++
+ 2 files changed, 38 insertions(+)
+ create mode 100644 ext/exif/tests/bug78793_guess.phpt
+
+diff --git a/ext/exif/exif.c b/ext/exif/exif.c
+index 4c38f17..09d1dd9 100644
+--- a/ext/exif/exif.c
++++ b/ext/exif/exif.c
+@@ -2822,6 +2822,11 @@ static int exif_process_IFD_in_MAKERNOTE(image_info_type *ImageInfo, char * valu
+ 
+ 	for (de=0;de<NumDirEntries;de++) {
+ 		size_t offset = 2 + 12 * de;
++		if (offset > (size_t)data_len) {
++			/* MN_OFFSET_GUESS: the data ends before this entry, data_len - offset would wrap */
++			exif_error_docref("exif_read_data#error_ifd" EXIFERR_CC, ImageInfo, E_WARNING, "Illegal IFD size: 0x%04X > 0x%04X", (int)offset, data_len);
++			return FALSE;
++		}
+ 		if (!exif_process_IFD_TAG(ImageInfo, dir_start + offset,
+ 								  offset_base, data_len - offset, displacement, section_index, 0, maker_note->tag_table)) {
+ 			return FALSE;
+diff --git a/ext/exif/tests/bug78793_guess.phpt b/ext/exif/tests/bug78793_guess.phpt
+new file mode 100644
+index 0000000..3cd1cd6
+--- /dev/null
++++ b/ext/exif/tests/bug78793_guess.phpt
+@@ -0,0 +1,33 @@
++--TEST--
++Bug #78793 backport: maker note entry past the data of a guessed offset (MN_OFFSET_GUESS)
++--SKIPIF--
++<?php if (!extension_loaded('exif')) print 'skip exif extension not available'; ?>
++--FILE--
++<?php
++/* Canon maker note of 10 entries (122 bytes). Entry 0 holds 76 where the guessing code reads
++ * the offset of the first value, so offset_diff is 50 and only 72 bytes of data remain:
++ * entries 6 to 9 start past them. Entry 9 asks for 64 bytes at 120 from the guessed base,
++ * past the end of the maker note. */
++$mn = pack('v', 10);
++for ($i = 0; $i < 9; $i++) {
++	$mn .= pack('vvVV', 0x100 + $i, 3, 1, $i ? 0 : 76);
++}
++$mn .= pack('vvVV', 0x109, 2, 64, 120);
++
++$tiff = "II*\0" . pack('V', 8)
++	. pack('v', 2) . pack('vvVV', 0x010F, 2, 6, 38) . pack('vvVV', 0x8769, 4, 1, 44) . pack('V', 0)
++	. "Canon\0"
++	. pack('v', 1) . pack('vvVV', 0x927C, 7, strlen($mn), 62) . pack('V', 0)
++	. $mn;
++$file = __DIR__ . '/bug78793_guess.tiff';
++file_put_contents($file, $tiff);
++
++$data = @exif_read_data($file, 'MAKERNOTE', true);
++var_dump(isset($data['MAKERNOTE']['UndefinedTag:0x0100']));
++var_dump(isset($data['MAKERNOTE']['UndefinedTag:0x0109']));
++?>
++--CLEAN--
++<?php @unlink(__DIR__ . '/bug78793_guess.tiff'); ?>
++--EXPECT--
++bool(true)
++bool(false)

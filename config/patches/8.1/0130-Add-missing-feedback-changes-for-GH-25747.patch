@@ -1,0 +1,144 @@
+From: Ilija Tovilo <ilija.tovilo@me.com>
+Date: Wed, 25 Nov 2026 18:06:26 +0100
+Subject: Add missing feedback changes for GH-25747
+
+I forgot to pull before merging...
+
+(cherry picked from commit 0f34db4b32a0b274a3f0f51f5d9b669ed8aec856)
+---
+ ext/mysqli/tests/fake_server.inc                                    | 4 ----
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt   | 4 +++-
+ .../ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt      | 4 +++-
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt       | 6 +++++-
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt   | 6 +++++-
+ .../tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt       | 6 +++++-
+ 6 files changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/ext/mysqli/tests/fake_server.inc b/ext/mysqli/tests/fake_server.inc
+index 72de715..df1a2a0 100644
+--- a/ext/mysqli/tests/fake_server.inc
++++ b/ext/mysqli/tests/fake_server.inc
+@@ -1388,8 +1388,6 @@ function my_mysqli_test_stmt_response_row_over_read_status(my_mysqli_fake_server
+ 
+ function my_mysqli_test_stmt_response_field_len_faulty(my_mysqli_fake_server_conn $conn): void
+ {
+-	$rh = $conn->packet_generator->server_stmt_execute_items_response();
+-
+ 	$conn->send_server_greetings();
+ 	$conn->read();
+ 	$conn->send_server_ok();
+@@ -1400,8 +1398,6 @@ function my_mysqli_test_stmt_response_field_len_faulty(my_mysqli_fake_server_con
+ 	$packets[2]->packet_length = '1f0000';
+ 	$conn->send($conn->packets_to_bytes($packets), "Stmt prepare items");
+ 	$conn->read();
+-	$conn->send($conn->packets_to_bytes($rh), "Malicious Stmt Response for fields [Extract heap through buffer over-read]");
+-	$conn->read(65536);
+ }
+ 
+ function my_mysqli_test_stmt_response_field_len_premature(my_mysqli_fake_server_conn $conn): void
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+index 347ad3f..8ce9118 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-faulty.phpt
+@@ -18,7 +18,7 @@ $conn = new mysqli( $servername, $username, $password, "", $process->getPort() )
+ echo "[*] Preparing statement on the fake server...\n";
+ $conn->prepare("SELECT item FROM items");
+ 
+-$process->terminate();
++$process->terminate(true);
+ 
+ print "done!";
+ ?>
+@@ -33,4 +33,6 @@ print "done!";
+ [*] Sending - Stmt prepare items: 0c0000010001000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656dfe6974656d0ce000c8000000fd01100000001f000003fe00000200
+ 
+ Warning: mysqli::prepare(): Protocol error. Server sent NULL_LENGTH. The server is faulty in %s on line %d
++[*] Received: 050000001901000000
++[*] Server finished
+ done!
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+index d0fe8e5..9bc0fcc 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-response-field-len-premature.phpt
+@@ -18,7 +18,7 @@ $conn = new mysqli( $servername, $username, $password, "", $process->getPort() )
+ echo "[*] Preparing statement on the fake server...\n";
+ $conn->prepare("SELECT item FROM items");
+ 
+-$process->terminate();
++$process->terminate(true);
+ 
+ print "done!";
+ ?>
+@@ -37,4 +37,6 @@ Warning: mysqli::prepare(): Protocol error. Server sent false length. Expected 1
+ Warning: mysqli::prepare(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
+ 
+ Warning: mysqli::prepare(): Result set field packet shorter than expected in %s on line %d
++[*] Received: 050000001901000000
++[*] Server finished
+ done!
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+index fc26ba0..ecc92c7 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-date.phpt
+@@ -23,7 +23,9 @@ while ($row = $result->fetch_row()) {
+     var_dump($row);
+ }
+ $stmt->close();
+-$process->terminate();
++$conn->close();
++
++$process->terminate(true);
+ 
+ print "done!";
+ ?>
+@@ -40,4 +42,6 @@ print "done!";
+ [*] Sending - Malicious Stmt Response for data datval [length too short]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610664617476616c0664617476616c0c3f000a0000000a811000000005000004fe00002200090000050000047465737401de05000006fe00002200
+ 
+ Warning: mysqli_result::fetch_row(): Malformed server packet. Field length is too short for the field type in %s on line %d
++[*] Received: 0500000019010000000100000001
++[*] Server finished
+ done!
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+index 66209fe..797fb91 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-datetime.phpt
+@@ -23,7 +23,9 @@ while ($row = $result->fetch_row()) {
+     var_dump($row);
+ }
+ $stmt->close();
+-$process->terminate();
++$conn->close();
++
++$process->terminate(true);
+ 
+ print "done!";
+ ?>
+@@ -40,4 +42,6 @@ print "done!";
+ [*] Sending - Malicious Stmt Response for data dtival [length too short]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610664746976616c0664746976616c0c3f00130000000c811000000005000004fe00002200090000050000047465737401de05000006fe00002200
+ 
+ Warning: mysqli_result::fetch_row(): Malformed server packet. Field length is too short for the field type in %s on line %d
++[*] Received: 0500000019010000000100000001
++[*] Server finished
+ done!
+diff --git a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+index 3d8b7b2..a1406c7a 100644
+--- a/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
++++ b/ext/mysqli/tests/ghsa-r6x9-5r99-36j7-stmt-row-short-length-time.phpt
+@@ -23,7 +23,9 @@ while ($row = $result->fetch_row()) {
+     var_dump($row);
+ }
+ $stmt->close();
+-$process->terminate();
++$conn->close();
++
++$process->terminate(true);
+ 
+ print "done!";
+ ?>
+@@ -40,4 +42,6 @@ print "done!";
+ [*] Sending - Malicious Stmt Response for data timval [length too short]: 01000001023200000203646566087068705f74657374046461746104646174610673747276616c0673747276616c0ce000c8000000fd01100000003200000303646566087068705f74657374046461746104646174610674696d76616c0674696d76616c0c3f000a0000000b811000000005000004fe00002200090000050000047465737401de05000006fe00002200
+ 
+ Warning: mysqli_result::fetch_row(): Malformed server packet. Field length is too short for the field type in %s on line %d
++[*] Received: 0500000019010000000100000001
++[*] Server finished
+ done!

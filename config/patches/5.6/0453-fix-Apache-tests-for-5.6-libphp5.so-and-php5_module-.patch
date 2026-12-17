@@ -1,0 +1,60 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 18:38:49 +0100
+Subject: fix Apache tests for 5.6 (libphp5.so and php5_module,
+ no dirname() levels, old exception message)
+
+---
+ sapi/apache2handler/tests/fatal-error.phpt |  2 +-
+ sapi/apache2handler/tests/tester.inc       | 10 +++++-----
+ 2 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/sapi/apache2handler/tests/fatal-error.phpt b/sapi/apache2handler/tests/fatal-error.phpt
+index 2a1d923..5dbdc5c 100644
+--- a/sapi/apache2handler/tests/fatal-error.phpt
++++ b/sapi/apache2handler/tests/fatal-error.phpt
+@@ -24,7 +24,7 @@ $tester = new Apache2Handler\Tester($cfg, $code);
+ $tester->start();
+ $tester->expectLogStartNotices();
+ $tester->request('fatal=1')->expectStatus(500)->expectEmptyBody();
+-$tester->expectLogPattern('/PHP Fatal error:  Uncaught Exception: test/');
++$tester->expectLogPattern("/PHP Fatal error:  Uncaught exception 'Exception' with message 'test'/");
+ $tester->request()->expectStatus(200)->expectBody('Test');
+ $tester->terminate();
+ $tester->expectLogTerminatingNotices();
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index ad78fbb..f1da067 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -184,11 +184,11 @@ class Tester
+     static private function getBuildDir()
+     {
+         $phpPath = getenv('TEST_PHP_EXECUTABLE');
+-        if ($phpPath && is_file(dirname($phpPath, 3) . '/Makefile')) {
+-            return dirname($phpPath, 3);
++        if ($phpPath && is_file(dirname(dirname(dirname($phpPath))) . '/Makefile')) {
++            return dirname(dirname(dirname($phpPath)));
+         }
+ 
+-        return dirname(__DIR__, 3);
++        return dirname(dirname(dirname(__DIR__)));
+     }
+ 
+     /**
+@@ -203,7 +203,7 @@ class Tester
+             return is_file($modulePath) ? $modulePath : false;
+         }
+ 
+-        foreach (['/libs/libphp.so', '/.libs/libphp.so'] as $relativePath) {
++        foreach (['/libs/libphp5.so', '/.libs/libphp5.so'] as $relativePath) {
+             $modulePath = self::getBuildDir() . $relativePath;
+             if (is_file($modulePath)) {
+                 return $modulePath;
+@@ -690,7 +690,7 @@ class Tester
+         foreach (array_merge(['mpm_' . $mpm], self::REQUIRED_MODULES) as $name) {
+             $config[] = $this->getLoadModule($name);
+         }
+-        $config[] = 'LoadModule php_module "' . self::findModule() . '"';
++        $config[] = 'LoadModule php5_module "' . self::findModule() . '"';
+         $config[] = 'PHPINIDir "' . $this->getFile(self::FILE_EXT_INI) . '"';
+         $config[] = 'StartServers 1';
+         if ($mpm === 'prefork') {

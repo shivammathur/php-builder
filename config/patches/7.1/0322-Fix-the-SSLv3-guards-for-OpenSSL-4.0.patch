@@ -1,0 +1,52 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Sun, 13 Dec 2026 08:26:55 +0100
+Subject: Fix the SSLv3 guards for OpenSSL 4.0
+
+OpenSSL 4.0 has no SSLv3, but it does not define OPENSSL_NO_SSL3.
+Backport of that part of 6aca6e30bb4ecf062d3d863de254b8b1d0914a8f.
+
+(cherry picked from commit a4a902ab6e6abf344103271756ec707800d74075)
+(cherry picked from commit 1c20301ce9880a86aa4eb8fea66c8a063562fe66)
+(cherry picked from commit 1a22e2e35fc745e3a84529fd24db2980ed123152)
+(cherry picked from commit d8f245a9edd1fb61a4eacd863cd3520bb14ca245)
+(cherry picked from commit bf28017fe2b3e9fe3a0bb9cc6e67efb09faecb65)
+---
+ ext/openssl/openssl.c | 4 ++--
+ ext/openssl/xp_ssl.c  | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/ext/openssl/openssl.c b/ext/openssl/openssl.c
+index 0429e2f..dca8c4d 100644
+--- a/ext/openssl/openssl.c
++++ b/ext/openssl/openssl.c
+@@ -1535,7 +1535,7 @@ PHP_MINIT_FUNCTION(openssl)
+ 	}
+ 
+ 	php_stream_xport_register("ssl", php_openssl_ssl_socket_factory);
+-#ifndef OPENSSL_NO_SSL3
++#if OPENSSL_VERSION_NUMBER < 0x40000000L && !defined(OPENSSL_NO_SSL3)
+ 	php_stream_xport_register("sslv3", php_openssl_ssl_socket_factory);
+ #endif
+ 	php_stream_xport_register("tls", php_openssl_ssl_socket_factory);
+@@ -1605,7 +1605,7 @@ PHP_MSHUTDOWN_FUNCTION(openssl)
+ 	php_unregister_url_stream_wrapper("ftps");
+ 
+ 	php_stream_xport_unregister("ssl");
+-#ifndef OPENSSL_NO_SSL3
++#if OPENSSL_VERSION_NUMBER < 0x40000000L && !defined(OPENSSL_NO_SSL3)
+ 	php_stream_xport_unregister("sslv3");
+ #endif
+ 	php_stream_xport_unregister("tls");
+diff --git a/ext/openssl/xp_ssl.c b/ext/openssl/xp_ssl.c
+index fe1e3b2..0186fbe 100644
+--- a/ext/openssl/xp_ssl.c
++++ b/ext/openssl/xp_ssl.c
+@@ -56,7 +56,7 @@
+ #include <sys/select.h>
+ #endif
+ 
+-#ifndef OPENSSL_NO_SSL3
++#if OPENSSL_VERSION_NUMBER < 0x40000000L && !defined(OPENSSL_NO_SSL3)
+ #define HAVE_SSL3 1
+ #endif
+ 

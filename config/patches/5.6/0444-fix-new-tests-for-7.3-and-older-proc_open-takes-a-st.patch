@@ -1,0 +1,95 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 12:59:03 +0100
+Subject: fix new tests for 7.3 and older (proc_open() takes a string command)
+
+(cherry picked from commit e17c905f41bd9b133a7a2e16446cb820b795a6bd)
+(cherry picked from commit 4f1884aa2258196c419e5c127c000881873c32ea)
+(cherry picked from commit fdea8c4ded6107601a6a7bf9a70713f496df2e63)
+(cherry picked from commit 9d4f8c8234ad5017399e9b488ecf5a0f31552b00)
+---
+ ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt      | 2 +-
+ ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt       | 2 +-
+ .../tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt    | 2 +-
+ ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt   | 2 +-
+ sapi/apache2handler/tests/tester.inc                                    | 2 +-
+ tests/basic/oom_rfc1867.inc                                             | 2 +-
+ 6 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
+index 082f523..35f0b9b 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bash.phpt
+@@ -15,7 +15,7 @@ require __DIR__ . '/ghsa-wxf2-5vpc-9r32.inc';
+ $locale = setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk');
+ /* bash decodes the command in the locale set by LC_ALL */
+ ghsa_wxf2_run(function (string $cmd) use ($locale): string {
+-    $proc = proc_open(['/bin/bash', '-c', $cmd], [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale]);
++    $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     $out = stream_get_contents($pipes[1]);
+     fclose($pipes[1]);
+     proc_close($proc);
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+index bab32c8..59c11b5 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-bsd.phpt
+@@ -12,7 +12,7 @@ if (escapeshellcmd("\x81\x7f") !== "\x81\x7f") die('skip libc validates GBK trai
+ <?php
+ function run(string $locale, string $cmd): void
+ {
+-    $proc = proc_open(['/bin/bash', '-c', $cmd], [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale]);
++    $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     echo bin2hex(stream_get_contents($pipes[1])), "\n";
+     fclose($pipes[1]);
+     proc_close($proc);
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
+index 9e328ae..d406854 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse-gb18030.phpt
+@@ -15,7 +15,7 @@ setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8');
+ /* bash decodes the command in the locale set by LC_ALL */
+ function run(string $cmd, string $locale): string
+ {
+-    $proc = proc_open(['/bin/bash', '-c', $cmd], [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale]);
++    $proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [1 => ['pipe', 'w']], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => $cmd]);
+     $out = stream_get_contents($pipes[1]);
+     fclose($pipes[1]);
+     proc_close($proc);
+diff --git a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
+index f190608..39fe58a 100644
+--- a/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
++++ b/ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32-reverse.phpt
+@@ -17,7 +17,7 @@ echo bin2hex($escaped), "\n";
+ 
+ $locale = setlocale(LC_CTYPE, 'zh_CN.GBK', 'zh_CN.gbk');
+ setlocale(LC_CTYPE, 'C.UTF-8', 'C.utf8');
+-$proc = proc_open(['/bin/bash', '-c', 'false ' . $escaped], [], $pipes, null, ['LC_ALL' => $locale]);
++$proc = proc_open('exec /bin/bash -c "$GHSA_CMD"', [], $pipes, null, ['LC_ALL' => $locale, 'GHSA_CMD' => 'false ' . $escaped]);
+ var_dump(proc_close($proc));
+ ?>
+ --EXPECT--
+diff --git a/sapi/apache2handler/tests/tester.inc b/sapi/apache2handler/tests/tester.inc
+index f025ea7..f1ca5da 100644
+--- a/sapi/apache2handler/tests/tester.inc
++++ b/sapi/apache2handler/tests/tester.inc
+@@ -505,7 +505,7 @@ class Tester
+             $envVars['ASAN_OPTIONS'] = ltrim(($envVars['ASAN_OPTIONS'] ?? '') . ':detect_leaks=0', ':');
+         }
+ 
+-        $this->masterProcess = proc_open($cmd, $desc, $pipes, null, $envVars);
++        $this->masterProcess = proc_open('exec ' . implode(' ', array_map('escapeshellarg', $cmd)), $desc, $pipes, null, $envVars);
+         register_shutdown_function(
+             function ($masterProcess) {
+                 if (is_resource($masterProcess)) {
+diff --git a/tests/basic/oom_rfc1867.inc b/tests/basic/oom_rfc1867.inc
+index 5750745..f187dd6 100644
+--- a/tests/basic/oom_rfc1867.inc
++++ b/tests/basic/oom_rfc1867.inc
+@@ -71,7 +71,7 @@ function oom_rfc1867_request(callable $writeBody, string $memoryLimit = '8M', ar
+     ];
+ 
+     $pipes = [];
+-    $handle = proc_open($cmd, $spec, $pipes, getcwd(), $env);
++    $handle = proc_open('exec ' . implode(' ', array_map('escapeshellarg', $cmd)), $spec, $pipes, getcwd(), $env);
+     $out = stream_get_contents($pipes[1]);
+     $err = stream_get_contents($pipes[2]);
+     fclose($pipes[1]);

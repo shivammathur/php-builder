@@ -1,0 +1,36 @@
+From: =?utf-8?b?T25kxZllaiBTdXLDvQ==?= <ondrej@sury.org>
+Date: Tue, 15 Dec 2026 20:58:19 +0100
+Subject: fix GHSA-588p test for 7.2 and older (the fake server is still alive
+ after terminate())
+
+(cherry picked from commit 4c14cad43c601bb24d06517491553485993bf9bb)
+(cherry picked from commit 8a0e88fb200377dc0cc3851dc69c410d55ba6280)
+---
+ ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt b/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
+index a29ea8e..4b64baf 100644
+--- a/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
++++ b/ext/mysqli/tests/ghsa-588p-2r25-9crr-ok-message-at-packet-end.phpt
+@@ -17,11 +17,12 @@ $process->wait();
+ try {
+     $conn = new mysqli("127.0.0.1", "root", "", "", $port);
+     var_dump($conn->select_db("test"));
++    $conn->close();
+ } catch (mysqli_sql_exception $e) {
+     echo $e->getMessage(), PHP_EOL;
+ }
+ 
+-$process->terminate();
++$process->terminate(true);
+ 
+ print "done!";
+ ?>
+@@ -34,4 +35,6 @@ print "done!";
+ [*] Received: 050000000274657374
+ [*] Sending - OK [message at the packet end]: 4096 bytes
+ bool(true)
++[*] Received: 0100000001
++[*] Server finished
+ done!
