@@ -18,7 +18,7 @@ get() {
     sudo curl -sL "${links[0]}"
   else
     for link in "${links[@]}"; do
-      status_code=$(sudo curl -w "%{http_code}" -o "$file_path" -sL "$link")
+      status_code=$(sudo curl --connect-timeout 6 --retry 2 --retry-delay 1 -w "%{http_code}" -o "$file_path" -sL "$link") || status_code=000
       [ "$status_code" = "200" ] && break
     done
   fi
@@ -71,8 +71,11 @@ set_base_version() {
 }
 
 update_lists() {
-  if [ ! -e /tmp/setup_php ]; then
-    ${SUDO} apt-get update && echo '' | tee /tmp/setup_php >/dev/null 2>&1
+  if [[ ${runner:-} = github && -s $list_file ]] && grep -Eq '^deb |^Types: *deb' "$list_file"; then
+    # Skip unrelated third-party repositories without removing their cached indexes.
+    ${SUDO} apt-get update -o Dir::Etc::sourcelist="$list_file" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none
+  elif [[ ! -e /tmp/setup_php || ${1:-} = force ]]; then
+    ${SUDO} apt-get update && echo '' | tee /tmp/setup_php >/dev/null 2>&1 && lists_updated=true
   fi
 }
 
@@ -81,25 +84,42 @@ fix_broken_packages() {
 }
 
 install_packages() {
-  packages=("$@")
+  local package architecture status native
+  local -A installed=()
+  packages=()
+  native=$(dpkg --print-architecture) || return 1
+  while IFS=$'\t' read -r package architecture status; do
+    if [[ $status = [ih]'i ' && ( $architecture = "$native" || $architecture = all ) ]]; then
+      installed[$package]=1
+    fi
+  done < <(dpkg-query -W -f='${Package}\t${Architecture}\t${db:Status-Abbrev}\n' -- "$@" 2>/dev/null)
+  for package in "$@"; do
+    [[ ${installed[$package]:-} ]] || packages+=("$package")
+  done
+
+  # A persistent runner may have both packages but still need an upgrade.
+  if ! check_brotli_security >/dev/null 2>&1; then
+    packages+=(libbrotli1 libbrotli-dev)
+  fi
+  (( ${#packages[@]} )) || return 0
+  [[ ${lists_updated:-} = true ]] || update_lists force || return 1
   apt_mgr='apt-get'
   command -v apt-fast >/dev/null && apt_mgr='apt-fast'
   # Since apt 2.5.2, installing a package also upgrades the installed
   # packages built from the same source. For example, libmysqlclient21
   # upgrades mysql-server-8.0. Do not upgrade such unrelated packages.
   apt_install="sudo $debconf_fix $apt_mgr install -y --no-install-recommends"
-  [ "$runner" = local ] && apt_install+=" -o APT::Get::Upgrade-By-Source-Package=false"
-  $apt_install "${packages[@]}" || (update_lists && fix_broken_packages && $apt_install "${packages[@]}")
+  [[ $runner = local || ${runtime:-} = true ]] && apt_install+=" -o APT::Get::Upgrade-By-Source-Package=false"
+  $apt_install "${packages[@]}" || (fix_broken_packages && $apt_install "${packages[@]}")
 }
 
 add_prerequisites() {
   prerequisites=()
   command -v sudo >/dev/null && SUDO=sudo || prerequisites+=('sudo')
   command -v curl >/dev/null || prerequisites+=('curl')
-  command -v zstd >/dev/null || prerequisites+=('zstd')
-  update_lists
   if [ "${#prerequisites[@]}" -gt 0 ]; then
-    ${SUDO} apt-get install -y "${prerequisites[@]}"
+    update_lists || return 1
+    ${SUDO} apt-get install -y "${prerequisites[@]}" || return 1
     command -v sudo >/dev/null && SUDO=sudo
   fi
 }
@@ -119,13 +139,14 @@ add_pear() {
 
 local_deps() {
   local deps libenchant_dev
+  update_lists || return 1
   libenchant_dev=$(apt-cache show libenchant-?[0-9]+?-dev | grep 'Package' | head -n 1 | cut -d ' ' -f 2)
   deps=(apt-transport-https ca-certificates file gnupg jq zstd gcc g++ autoconf firebird-dev freetds-dev libacl1-dev libapparmor-dev libargon2-dev libaspell-dev libavif-dev libbrotli-dev libc-ares-dev libcurl4-openssl-dev libdb-dev libedit-dev "$libenchant_dev" libevent-dev libfreetype6-dev libheif-dev libraqm-dev libimagequant-dev libgearman-dev libgomp1 libgpgme-dev libicu-dev libjpeg-dev libkrb5-dev libldap-dev liblmdb-dev liblz4-dev libmagickwand-dev libmaxminddb-dev libmcrypt-dev libmemcached-dev libnghttp2-dev libonig-dev libpng-dev libpq-dev libqdbm-dev librabbitmq-dev librdkafka-dev librrd-dev libsmbclient-dev libsnmp-dev libsodium-dev libsqlite3-dev libssh2-1-dev libssl-dev libtidy-dev libtool libwebp-dev libwrap0-dev libxpm-dev libxml2-dev libxmlrpc-epi-dev libxslt1-dev libyaml-dev libzip-dev libzmq3-dev libzstd-dev make patch php-common shtool snmp systemd tzdata unixodbc-dev uuid-dev)
   install_packages "${deps[@]}"
 }
 
 # Keep this check self-contained: release users download only install.sh.
-update_brotli_security() {
+check_brotli_security() {
   local minimum package installed_version architecture
   case "$ID-$VERSION_ID" in
     ubuntu-22.04) minimum=1.0.9-2ubuntu0.1 ;;
@@ -135,12 +156,11 @@ update_brotli_security() {
     debian-13) minimum=1.1.0-2+deb13u1 ;;
     *) return 0 ;;
   esac
-  # Refresh even when another PHP installation already created /tmp/setup_php.
-  sudo apt-get update || return 1
-  install_packages libbrotli1 libbrotli-dev || return 1
   architecture=$(dpkg --print-architecture) || return 1
   for package in libbrotli1 libbrotli-dev; do
-    installed_version=$(dpkg-query -W -f='${Version}' "$package:$architecture") || return 1
+    installed_version=$(dpkg-query -W -f='${db:Status-Abbrev}${Version}' "$package:$architecture") || return 1
+    [[ $installed_version = [ih]'i '* ]] || return 1
+    installed_version=${installed_version:3}
     if ! dpkg --compare-versions "$installed_version" ge "$minimum"; then
       printf 'Error: %s %s is vulnerable to CVE-2026-111497; enable %s-security and install >= %s.\n' \
         "$package" "$installed_version" "$VERSION_CODENAME" "$minimum" >&2
@@ -160,6 +180,44 @@ github_deps() {
     deps+=('unixodbc-dev' 'libmagickcore-dev' 'libxmlrpc-epi-dev')
   elif [ "$VERSION_ID" = "26.04" ]; then
     deps+=('unixodbc-dev' 'libmagickcore-dev' 'libxmlrpc-epi-dev')
+  fi
+  install_packages "${deps[@]}"
+}
+
+# Direct setup-php installs can use runtime libraries instead of development headers.
+setup_php_deps() {
+  local deps suffix='' runtime=true
+  deps=(libfreetype6 libheif1 libimagequant0 libkrb5-3 libmcrypt4 libodbc2 libodbcinst2 libraqm0 librdkafka1 libwebp7 libxpm4 uuid-dev zlib1g-dev)
+  case "$ID-$VERSION_ID" in
+    ubuntu-22.04) deps+=(libavif13 libtiff5 libsmbclient libjpeg-turbo8) ;;
+    debian-12) deps+=(libavif15 libtiff6 libsmbclient libjpeg62-turbo) ;;
+    ubuntu-24.04) deps+=(libjpeg-turbo8 libmagickcore-6.q16-7-extra); suffix=t64 ;;
+    ubuntu-26.04) deps+=(libjpeg-turbo8 libmagickcore-7.q16-10-extra); suffix=t64 ;;
+    debian-13) deps+=(libjpeg62-turbo libmagickcore-7.q16-10-extra); suffix=t64 ;;
+  esac
+  if [[ $suffix = t64 ]]; then
+    deps+=(libavif16 libtiff6 libsmbclient0 libheif-plugin-aomdec libheif-plugin-aomenc libheif-plugin-libde265)
+  elif [[ $runner = local ]]; then
+    deps+=(libmagickcore-6.q16-6-extra)
+  fi
+  deps+=(libevent-2.1-7"$suffix" libgearman8"$suffix" libpng16-16"$suffix" librrd8"$suffix" libssh2-1"$suffix" libxmlrpc-epi0"$suffix")
+  if [[ ${asan:-} = asan ]]; then
+    deps+=(libmemcachedutil2"$suffix")
+    [[ $version =~ ^8\.[67]$ ]] && deps+=(libncurses6)
+  fi
+  if [[ $runner = local ]]; then
+    deps+=(ca-certificates file gnupg jq zstd gcc g++ autoconf libtool make patch php-common
+           pkg-config shtool snmp systemd tzdata libargon2-1 libaspell15 libedit2 libenchant-2-2
+           libfbclient2 libgomp1 liblmdb0 liblz4-1 libmaxminddb0 libnghttp2-14 libonig5 libpq5
+           librabbitmq4 libsodium23 libsqlite3-0 libsybdb5 libxslt1.1 libyaml-0-2 libzmq5 libzstd1
+           libcurl4"$suffix" libdb5.3"$suffix" libmemcached11"$suffix" libqdbm14"$suffix" libsnmp40"$suffix" libssl3"$suffix")
+    case "$ID-$VERSION_ID" in
+      ubuntu-22.04) deps+=(libicu70 libc-ares2 libldap-2.5-0 libmagickwand-6.q16-6 libzip4 libtidy5deb1 libgpgme11 libxml2) ;;
+      debian-12)    deps+=(libicu72 libc-ares2 libldap-2.5-0 libmagickwand-6.q16-6 libzip4 libtidy5deb1 libgpgme11 libxml2) ;;
+      ubuntu-24.04) deps+=(libicu74 libcares2 libldap2 libmagickwand-6.q16-7t64 libzip4t64 libtidy5deb1 libgpgme11t64 libxml2) ;;
+      debian-13)    deps+=(libicu76 libcares2 libldap2 libmagickwand-7.q16-10 libzip5 libtidy58 libgpgme11t64 libxml2) ;;
+      ubuntu-26.04) deps+=(libicu78 libcares2 libldap2 libmagickwand-7.q16-10 libzip5 libtidy58 libgpgme45 libxml2-16) ;;
+    esac
   fi
   install_packages "${deps[@]}"
 }
@@ -216,8 +274,15 @@ install() {
   arch="$(arch)"
   [[ "$arch" = "aarch64" || "$arch" = "arm64" ]] && ARCH_SUFFIX='_arm64' || ARCH_SUFFIX=''
   if [ "$1" != "github" ]; then
-    add_prerequisites
+    add_prerequisites || return 1
     set_base_version
+  fi
+  if [[ -n ${setup_php:-} && ${PHP_BUILDER_DEPS:-runtime} = runtime &&
+        ${INPUT_EXTENSIONS:-} != *-* && ! ${INPUT_TOOLS:-} =~ (phpize|php-config|pecl) &&
+        $ID-$VERSION_ID =~ ^(ubuntu-(22|24|26)\.04|debian-1[23])$ ]]; then
+    setup_php_deps &
+    to_wait=("$!")
+  elif [ "$1" != "github" ]; then
     local_deps &
     to_wait=("$!")
   else
@@ -225,12 +290,12 @@ install() {
     to_wait=("$!")
   fi
   tar_file="php_$version$PHP_PKG_SUFFIX+$ID$VERSION_ID$ARCH_SUFFIX.tar.zst"
-  get -q "/tmp/$tar_file" "https://github.com/shivammathur/php-builder/releases/download/$version/$tar_file"
+  get -q "/tmp/$tar_file" "https://github.com/shivammathur/php-builder/releases/download/$version/$tar_file" || { wait "${to_wait[0]}"; return 1; }
   # Finish package installation before extracting patched library overlays.
   if [[ -n ${to_wait[*]// } ]]; then
     wait "$to_wait" || return 1
   fi
-  update_brotli_security || return 1
+  check_brotli_security || return 1
   sudo rm -rf /etc/php/"$version" /tmp/php"$version"
   [ "${asan:-}" = "asan" ] || cleanup_apache_asan
   sudo mkdir -m 777 -p /tmp/php"$version" /var/run /run/php /lib/systemd/system /usr/lib/tmpfiles.d /etc/apache2/mods-available /etc/apache2/conf-available /etc/apache2/sites-available /etc/nginx/sites-available /usr/lib/apache2/modules
@@ -252,9 +317,21 @@ configure() {
     sudo_php_env pear config-set php_ini "$pecl_file" "$pear_scope"
   done
   echo '' | sudo tee /tmp/pecl_config >/dev/null 2>&1
+  local pidfile="/run/php/php$version-fpm.pid" attempt
+  # The init script needs a PID file to restart published PHP 5.6 builds.
+  if [[ $version = 5.6 ]]; then
+    sudo sed -i "s|^;pid = .*|pid = $pidfile|" /etc/php/5.6/fpm/php-fpm.conf || return 1
+  fi
   if [ -d /run/systemd/system ]; then
-    sudo systemctl daemon-reload 2>/dev/null || true
-    sudo systemctl enable php"$version"-fpm 2>/dev/null || true
+    # Enabling the unit also reloads the service manager.
+    sudo systemctl enable php"$version"-fpm 2>/dev/null || sudo systemctl daemon-reload 2>/dev/null || true
+  elif [[ -s $pidfile ]] && sudo start-stop-daemon --stop --quiet --signal QUIT \
+      --pidfile "$pidfile" --name "php-fpm$version"; then
+    # Avoid a 15-second init script timeout on unreaped FPM processes in containers.
+    for ((attempt=0; attempt<20; attempt++)); do
+      [[ -s $pidfile ]] || break
+      sleep 0.05
+    done
   fi
   sudo service php"$version"-fpm restart || true
 }

@@ -87,6 +87,7 @@ ASAN_OPTIONS=detect_leaks=0 php -v
 - All PHP versions have the prefix `/usr` and the directory structure will be same as that of the official Debian builds.
 - Any pre-existing extensions INI configuration for the PHP version will be removed upon installation.
 - The installer will switch to the PHP version you installed.
+- When setup-php installs PHP directly from php-builder, it normally installs runtime libraries. If your workflow compiles extensions that need additional development headers, set `PHP_BUILDER_DEPS: full` in the setup-php step's `env`.
 
 
 ## Extensions
