@@ -665,6 +665,10 @@ patch_apcu() {
     sed -i 's/EMPTY_SWITCH_DEFAULT_CASE()/default: ZEND_UNREACHABLE();/g' apc_persist.c
     patch_xt_offsetof_tree .
   fi
+  if [[ "$PHP_VERSION" = "8.7" ]]; then
+    # PHP 8.7 removed Zend Signals and its interruption macros.
+    sed -i -E 's/HANDLE_(UN)?BLOCK_INTERRUPTIONS\(\);//g' apc_lock.c apc_lock.h apc_mutex.c
+  fi
 }
 
 # Function to patch msgpack source.
