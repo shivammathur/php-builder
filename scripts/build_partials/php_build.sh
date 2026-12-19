@@ -52,6 +52,10 @@ configure_phpbuild() {
       cp config/patches/asan-phpdbg-shutdown.patch "$php_build_dir/patches/"
       echo 'patch_file "asan-phpdbg-shutdown.patch"' >> "$patches_dir/~series"
     fi
+    if [[ "$PHP_VERSION" =~ ^8\.[1-3]$ && $(dpkg --print-architecture) = arm64 ]]; then
+      cp config/patches/asan-arm64-jit.patch "$php_build_dir/patches/"
+      echo 'patch_file "asan-arm64-jit.patch"' >> "$patches_dir/~series"
+    fi
   fi
 
   # Patch PHP version, host, build, patches and install command in the definition template.

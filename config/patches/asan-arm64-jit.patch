@@ -1,0 +1,27 @@
+Adapt the ARM64 DynASM fixes from php-src cc5a39458c52b8f1fc512ec331d84a13c543bd75
+to the PHP 8.1-8.3 JIT. Compute the section bias in bytes, including when
+the buffer is still NULL, and encode negative branch offsets as unsigned.
+
+--- a/ext/opcache/jit/dynasm/dasm_arm64.h
++++ b/ext/opcache/jit/dynasm/dasm_arm64.h
+@@ -7,2 +7,3 @@
+ #include <stddef.h>
++#include <stdint.h>
+ #include <stdarg.h>
+@@ -104,3 +105,3 @@
+     D->sections[i].buf = NULL;  /* Need this for pass3. */
+-    D->sections[i].rbuf = D->sections[i].buf - DASM_SEC2POS(i);
++    D->sections[i].rbuf = (int *)((uintptr_t)D->sections[i].buf - sizeof(int) * (uintptr_t)DASM_SEC2POS(i));
+     D->sections[i].bsize = 0;
+@@ -435 +436 @@
+-    int *endb = sec->rbuf + sec->pos;
++    int *endb = (int *)((uintptr_t)sec->rbuf + sizeof(int) * (uintptr_t)sec->pos);
+@@ -469 +470 @@
+-	    cp[-1] |= ((n << 3) & 0x00ffffe0);
++	    cp[-1] |= (((unsigned)n << 3) & 0x00ffffe0);
+@@ -472 +473 @@
+-	    cp[-1] |= ((n << 3) & 0x00ffffe0) | ((n & 3) << 29);
++	    cp[-1] |= (((unsigned)n << 3) & 0x00ffffe0) | ((n & 3) << 29);
+@@ -477 +478 @@
+-	    cp[-1] |= ((n << 3) & 0x0007ffe0);
++	    cp[-1] |= (((unsigned)n << 3) & 0x0007ffe0);
