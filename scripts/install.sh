@@ -1,5 +1,24 @@
 #!/usr/bin/env bash
 
+# Phases overlap, so use total for elapsed time.
+record_timing() {
+  local phase=$1 start=$2 result=$3 elapsed
+  elapsed=$(( (${EPOCHREALTIME/./} - start) / 1000 ))
+  if [[ ${PHP_BUILDER_TIMINGS:-0} = 1 ]]; then
+    printf 'php-builder\t%s\t%d ms\t%d\n' "$phase" "$elapsed" "$result" >&2
+  elif [[ ${PHP_BUILDER_TIMINGS:-0} != 0 ]]; then
+    printf 'php-builder\t%s\t%d ms\t%d\n' "$phase" "$elapsed" "$result" >> "$PHP_BUILDER_TIMINGS"
+  fi
+  return "$result"
+}
+
+timed() {
+  local phase=$1 start=${EPOCHREALTIME/./} result=0
+  shift
+  "$@" || result=$?
+  record_timing "$phase" "$start" "$result"
+}
+
 # Function to print usage help
 print_help() {
   cat << HELP > /dev/stdout
@@ -73,9 +92,9 @@ set_base_version() {
 update_lists() {
   if [[ ${runner:-} = github && -s $list_file ]] && grep -Eq '^deb |^Types: *deb' "$list_file"; then
     # Skip unrelated third-party repositories without removing their cached indexes.
-    ${SUDO} apt-get update -o Dir::Etc::sourcelist="$list_file" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none
+    timed apt-update ${SUDO:+"$SUDO"} apt-get update -o Dir::Etc::sourcelist="$list_file" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none
   elif [[ ! -e /tmp/setup_php || ${1:-} = force ]]; then
-    ${SUDO} apt-get update && echo '' | tee /tmp/setup_php >/dev/null 2>&1 && lists_updated=true
+    timed apt-update ${SUDO:+"$SUDO"} apt-get update && echo '' | tee /tmp/setup_php >/dev/null 2>&1 && lists_updated=true
   fi
 }
 
@@ -110,7 +129,8 @@ install_packages() {
   # upgrades mysql-server-8.0. Do not upgrade such unrelated packages.
   apt_install="sudo $debconf_fix $apt_mgr install -y --no-install-recommends"
   [[ $runner = local || ${runtime:-} = true ]] && apt_install+=" -o APT::Get::Upgrade-By-Source-Package=false"
-  $apt_install "${packages[@]}" || (fix_broken_packages && $apt_install "${packages[@]}")
+  # shellcheck disable=SC2086 # apt_install includes the command and its arguments.
+  timed apt-install $apt_install "${packages[@]}" || (timed apt-repair fix_broken_packages && timed apt-retry $apt_install "${packages[@]}")
 }
 
 add_prerequisites() {
@@ -274,32 +294,32 @@ install() {
   arch="$(arch)"
   [[ "$arch" = "aarch64" || "$arch" = "arm64" ]] && ARCH_SUFFIX='_arm64' || ARCH_SUFFIX=''
   if [ "$1" != "github" ]; then
-    add_prerequisites || return 1
+    timed prerequisites add_prerequisites || return 1
     set_base_version
   fi
   if [[ -n ${setup_php:-} && ${PHP_BUILDER_DEPS:-runtime} = runtime &&
         ${INPUT_EXTENSIONS:-} != *-* && ! ${INPUT_TOOLS:-} =~ (phpize|php-config|pecl) &&
         $ID-$VERSION_ID =~ ^(ubuntu-(22|24|26)\.04|debian-1[23])$ ]]; then
-    setup_php_deps &
+    timed dependencies setup_php_deps &
     to_wait=("$!")
   elif [ "$1" != "github" ]; then
-    local_deps &
+    timed dependencies local_deps &
     to_wait=("$!")
   else
-    github_deps &
+    timed dependencies github_deps &
     to_wait=("$!")
   fi
   tar_file="php_$version$PHP_PKG_SUFFIX+$ID$VERSION_ID$ARCH_SUFFIX.tar.zst"
-  get -q "/tmp/$tar_file" "https://github.com/shivammathur/php-builder/releases/download/$version/$tar_file" || { wait "${to_wait[0]}"; return 1; }
+  timed download get -q "/tmp/$tar_file" "https://github.com/shivammathur/php-builder/releases/download/$version/$tar_file" || { wait "${to_wait[0]}"; return 1; }
   # Finish package installation before extracting patched library overlays.
   if [[ -n ${to_wait[*]// } ]]; then
     wait "$to_wait" || return 1
   fi
-  check_brotli_security || return 1
+  timed brotli check_brotli_security || return 1
   sudo rm -rf /etc/php/"$version" /tmp/php"$version"
   [ "${asan:-}" = "asan" ] || cleanup_apache_asan
   sudo mkdir -m 777 -p /tmp/php"$version" /var/run /run/php /lib/systemd/system /usr/lib/tmpfiles.d /etc/apache2/mods-available /etc/apache2/conf-available /etc/apache2/sites-available /etc/nginx/sites-available /usr/lib/apache2/modules
-  extract_build "$tar_file" /tmp/php"$version" || return 1
+  timed extract extract_build "$tar_file" /tmp/php"$version" || return 1
   . /etc/os-release
 }
 
@@ -317,6 +337,7 @@ configure() {
     sudo_php_env pear config-set php_ini "$pecl_file" "$pear_scope"
   done
   echo '' | sudo tee /tmp/pecl_config >/dev/null 2>&1
+  local fpm_start=${EPOCHREALTIME/./}
   local pidfile="/run/php/php$version-fpm.pid" attempt
   # The init script needs a PID file to restart published PHP 5.6 builds.
   if [[ $version = 5.6 ]]; then
@@ -334,6 +355,7 @@ configure() {
     done
   fi
   sudo service php"$version"-fpm restart || true
+  record_timing fpm "$fpm_start" "$?"
 }
 
 get_api_version_from_repo() {
@@ -457,7 +479,9 @@ list_file="$list_dir/$ID.sources"
 upstream_lsb='/etc/upstream-release/lsb-release'
 dist_info_dir='/usr/share/distro-info'
 command -v sudo >/dev/null && SUDO=sudo || SUDO=
+total_start=${EPOCHREALTIME/./}
+trap 'record_timing total "$total_start" "$?"' EXIT
 install "$runner" || exit 1
-switch_version
-add_pear
-configure
+timed alternatives switch_version
+timed pear add_pear
+timed configure configure

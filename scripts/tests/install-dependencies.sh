@@ -99,4 +99,14 @@ echo 123 > "$work/php8.5-fpm.pid"
 configure
 [[ $(tail -2 "$work/calls") = $'systemctl enable php8.5-fpm\nservice php8.5-fpm restart' ]]
 
-echo 'Installer dependency and FPM checks passed'
+unset PHP_BUILDER_TIMINGS
+# Timings must preserve failure status and work when setup-php redirects output.
+fail() { return 42; }
+PHP_BUILDER_TIMINGS=$work/times
+result=0
+timed dependencies fail >/dev/null 2>&1 || result=$?
+[[ $result = 42 ]]
+grep -Eq $'^php-builder\tdependencies\t[0-9]+ ms\t42$' "$work/times"
+PHP_BUILDER_TIMINGS=1 timed test true 2>"$work/stderr"
+grep -Eq $'^php-builder\ttest\t[0-9]+ ms\t0$' "$work/stderr"
+echo 'Installer dependency and timing checks passed'
