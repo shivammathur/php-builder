@@ -63,6 +63,23 @@ unset lists_updated
 if update_result=1 install_packages foo; then exit 1; fi
 [[ $(wc -l < "$work/calls") -eq 1 ]]
 
+# Cached extensions and later phpize builds need the libraries and headers
+# even when no tools or extensions were requested from setup-php.
+for runner in local github; do
+  : > "$work/calls"
+  ID=ubuntu VERSION_ID=24.04 version=8.5 asan=asan setup_php_deps
+  for package in libevent-dev libssl-dev librdkafka-dev libssh2-1-dev libgearman-dev librrd-dev libsmbclient-dev; do
+    grep -qw "$package" "$work/calls"
+  done
+  if [[ $runner = local ]]; then
+    for package in libenchant-2-dev libmagickwand-dev libmemcached-dev libpq-dev libyaml-dev; do
+      grep -qw "$package" "$work/calls"
+    done
+  else
+    grep -qw libmemcachedutil2t64 "$work/calls"
+  fi
+done
+
 # Check the runtime dependencies of readline.so on lean runner images.
 for distro in debian-12 debian-13 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04; do
   for version in 8.5 8.6 8.7; do

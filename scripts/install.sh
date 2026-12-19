@@ -138,11 +138,14 @@ add_pear() {
 }
 
 local_deps() {
-  local deps libenchant_dev
-  update_lists || return 1
-  libenchant_dev=$(apt-cache show libenchant-?[0-9]+?-dev | grep 'Package' | head -n 1 | cut -d ' ' -f 2)
-  deps=(apt-transport-https ca-certificates file gnupg jq zstd gcc g++ autoconf firebird-dev freetds-dev libacl1-dev libapparmor-dev libargon2-dev libaspell-dev libavif-dev libbrotli-dev libc-ares-dev libcurl4-openssl-dev libdb-dev libedit-dev "$libenchant_dev" libevent-dev libfreetype6-dev libheif-dev libraqm-dev libimagequant-dev libgearman-dev libgomp1 libgpgme-dev libicu-dev libjpeg-dev libkrb5-dev libldap-dev liblmdb-dev liblz4-dev libmagickwand-dev libmaxminddb-dev libmcrypt-dev libmemcached-dev libnghttp2-dev libonig-dev libpng-dev libpq-dev libqdbm-dev librabbitmq-dev librdkafka-dev librrd-dev libsmbclient-dev libsnmp-dev libsodium-dev libsqlite3-dev libssh2-1-dev libssl-dev libtidy-dev libtool libwebp-dev libwrap0-dev libxpm-dev libxml2-dev libxmlrpc-epi-dev libxslt1-dev libyaml-dev libzip-dev libzmq3-dev libzstd-dev make patch php-common shtool snmp systemd tzdata unixodbc-dev uuid-dev)
-  install_packages "${deps[@]}"
+  local deps libenchant_dev=libenchant-2-dev
+  # The supported setup-php images all provide Enchant 2. Avoid refreshing APT on repeats.
+  if [[ ${runtime:-} != true ]]; then
+    update_lists || return 1
+    libenchant_dev=$(apt-cache show libenchant-?[0-9]+?-dev | grep 'Package' | head -n 1 | cut -d ' ' -f 2)
+  fi
+  deps=(apt-transport-https ca-certificates file gnupg jq zstd gcc g++ autoconf firebird-dev freetds-dev libacl1-dev libapparmor-dev libargon2-dev libaspell-dev libavif-dev libbrotli-dev libc-ares-dev libcurl4-openssl-dev libdb-dev libedit-dev "$libenchant_dev" libevent-dev libfreetype-dev libheif-dev libraqm-dev libimagequant-dev libgearman-dev libgomp1 libgpgme-dev libicu-dev libjpeg-dev libkrb5-dev libldap-dev liblmdb-dev liblz4-dev libmagickwand-dev libmaxminddb-dev libmcrypt-dev libmemcached-dev libnghttp2-dev libonig-dev libpng-dev libpq-dev libqdbm-dev librabbitmq-dev librdkafka-dev librrd-dev libsmbclient-dev libsnmp-dev libsodium-dev libsqlite3-dev libssh2-1-dev libssl-dev libtidy-dev libtool libwebp-dev libwrap0-dev libxpm-dev libxml2-dev libxmlrpc-epi-dev libxslt1-dev libyaml-dev libzip-dev libzmq3-dev libzstd-dev make patch php-common shtool snmp systemd tzdata unixodbc-dev uuid-dev)
+  install_packages "${deps[@]}" "$@"
 }
 
 # Keep this check self-contained: release users download only install.sh.
@@ -171,9 +174,17 @@ check_brotli_security() {
 
 github_deps() {
   local deps
-  deps=(libavif-dev libevent-dev libfreetype6-dev libgearman-dev libheif-dev libimagequant-dev libjpeg-dev libkrb5-dev libmcrypt-dev libpng-dev libraqm-dev librdkafka-dev librrd-dev libsmbclient-dev libssh2-1-dev libtiff-dev libwebp-dev libxpm-dev zlib1g-dev)
-  [ "${asan:-}" != asan ] || deps+=(libmemcachedutil2)
-  if [ "$VERSION_ID" = "22.04" ]; then
+  deps=(libavif-dev libevent-dev libfreetype-dev libgearman-dev libheif-dev libimagequant-dev libjpeg-dev libkrb5-dev libmcrypt-dev libpng-dev libraqm-dev librdkafka-dev librrd-dev libsmbclient-dev libssh2-1-dev libtiff-dev libwebp-dev libxpm-dev zlib1g-dev)
+  if [[ ${asan:-} = asan ]]; then
+    case "$ID-$VERSION_ID" in
+      ubuntu-24.04|ubuntu-26.04|debian-13) deps+=(libmemcachedutil2t64) ;;
+      *) deps+=(libmemcachedutil2) ;;
+    esac
+  fi
+  if [[ $ID = debian ]]; then
+    deps+=(unixodbc-dev libxmlrpc-epi-dev)
+    [[ $VERSION_ID != 13 ]] || deps+=(libmagickcore-dev)
+  elif [ "$VERSION_ID" = "22.04" ]; then
     deps+=('libxmlrpc-epi-dev')
     [[ "$arch" = "aarch64" || "$arch" = "arm64" ]] && deps+=('unixodbc-dev')
   elif [ "$VERSION_ID" = "24.04" ]; then
@@ -181,45 +192,21 @@ github_deps() {
   elif [ "$VERSION_ID" = "26.04" ]; then
     deps+=('unixodbc-dev' 'libmagickcore-dev' 'libxmlrpc-epi-dev')
   fi
-  install_packages "${deps[@]}"
+  install_packages "${deps[@]}" "$@"
 }
 
-# Direct setup-php installs can use runtime libraries instead of development headers.
+# Keep the build dependencies used by source and cached extensions.
 setup_php_deps() {
-  local deps suffix='' runtime=true
-  deps=(libfreetype6 libheif1 libimagequant0 libkrb5-3 libmcrypt4 libodbc2 libodbcinst2 libraqm0 librdkafka1 libwebp7 libxpm4 uuid-dev zlib1g-dev)
-  case "$ID-$VERSION_ID" in
-    ubuntu-22.04) deps+=(libavif13 libtiff5 libsmbclient libjpeg-turbo8) ;;
-    debian-12) deps+=(libavif15 libtiff6 libsmbclient libjpeg62-turbo) ;;
-    ubuntu-24.04) deps+=(libjpeg-turbo8 libmagickcore-6.q16-7-extra); suffix=t64 ;;
-    ubuntu-26.04) deps+=(libjpeg-turbo8 libmagickcore-7.q16-10-extra); suffix=t64 ;;
-    debian-13) deps+=(libjpeg62-turbo libmagickcore-7.q16-10-extra); suffix=t64 ;;
-  esac
-  if [[ $suffix = t64 ]]; then
-    deps+=(libavif16 libtiff6 libsmbclient0 libheif-plugin-aomdec libheif-plugin-aomenc libheif-plugin-libde265)
-  elif [[ $runner = local ]]; then
-    deps+=(libmagickcore-6.q16-6-extra)
+  local runtime=true deps=()
+  if [[ $ID-$VERSION_ID =~ ^(ubuntu-(24|26)\.04|debian-13)$ ]]; then
+    deps+=(libheif-plugin-aomdec libheif-plugin-aomenc libheif-plugin-libde265)
   fi
-  deps+=(libevent-2.1-7"$suffix" libgearman8"$suffix" libpng16-16"$suffix" librrd8"$suffix" libssh2-1"$suffix" libxmlrpc-epi0"$suffix")
-  if [[ ${asan:-} = asan ]]; then
-    deps+=(libmemcachedutil2"$suffix")
-    [[ $version =~ ^8\.[67]$ ]] && deps+=(libncurses6)
-  fi
+  [[ ${asan:-} = asan && $version =~ ^8\.[67]$ ]] && deps+=(libncurses6)
   if [[ $runner = local ]]; then
-    deps+=(ca-certificates file gnupg jq zstd gcc g++ autoconf libtool make patch php-common
-           pkg-config shtool snmp systemd tzdata libargon2-1 libaspell15 libedit2 libenchant-2-2
-           libfbclient2 libgomp1 liblmdb0 liblz4-1 libmaxminddb0 libnghttp2-14 libonig5 libpq5
-           librabbitmq4 libsodium23 libsqlite3-0 libsybdb5 libxslt1.1 libyaml-0-2 libzmq5 libzstd1
-           libcurl4"$suffix" libdb5.3"$suffix" libmemcached11"$suffix" libqdbm14"$suffix" libsnmp40"$suffix" libssl3"$suffix")
-    case "$ID-$VERSION_ID" in
-      ubuntu-22.04) deps+=(libicu70 libc-ares2 libldap-2.5-0 libmagickwand-6.q16-6 libzip4 libtidy5deb1 libgpgme11 libxml2) ;;
-      debian-12)    deps+=(libicu72 libc-ares2 libldap-2.5-0 libmagickwand-6.q16-6 libzip4 libtidy5deb1 libgpgme11 libxml2) ;;
-      ubuntu-24.04) deps+=(libicu74 libcares2 libldap2 libmagickwand-6.q16-7t64 libzip4t64 libtidy5deb1 libgpgme11t64 libxml2) ;;
-      debian-13)    deps+=(libicu76 libcares2 libldap2 libmagickwand-7.q16-10 libzip5 libtidy58 libgpgme11t64 libxml2) ;;
-      ubuntu-26.04) deps+=(libicu78 libcares2 libldap2 libmagickwand-7.q16-10 libzip5 libtidy58 libgpgme45 libxml2-16) ;;
-    esac
+    local_deps pkg-config "${deps[@]}"
+  else
+    github_deps libssl-dev uuid-dev "${deps[@]}"
   fi
-  install_packages "${deps[@]}"
 }
 
 switch_version() {
