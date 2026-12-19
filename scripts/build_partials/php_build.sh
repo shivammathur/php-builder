@@ -74,7 +74,7 @@ configure_phpbuild() {
 # Function to install php-build.
 setup_phpbuild() {
   echo "::group::php-build"
-  git clone -b debian https://github.com/shivammathur/php-build ~/php-build
+  bash scripts/retry.sh 5 5 git clone -b debian https://github.com/shivammathur/php-build ~/php-build
   ~/php-build/install.sh
   configure_phpbuild
   echo "::endgroup::"
