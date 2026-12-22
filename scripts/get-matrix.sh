@@ -17,6 +17,14 @@ IFS=' ' read -r -a build_array <<<"${BUILD_LIST:?}"
 IFS=' ' read -r -a sapi_array <<<"${SAPI_LIST:?}"
 IFS=' ' read -r -a php_array <<<"$(bash scripts/check-php-version.sh "${PHP_LIST:?}" "${COMMIT:-'--build-new'}" "${PHP_SOURCE:-'--web-php'}")"
 
+. scripts/build_partials/revision.sh
+declare -A previous_build=()
+for php in "${php_array[@]}"; do
+  [[ ${EXTENSIONS_CACHE_ONLY:-false} = true ]] && continue
+  manifest=$(published_manifest "$php") || exit 1
+  previous_build[$php]=$(latest_stable_build <<< "$manifest")
+done
+
 get_container_base() {
   [[ $1 = *arm64v8* ]] && echo "${CONTAINER_BASE_ARM:?}" || echo "${CONTAINER_BASE:?}"
 }
@@ -42,7 +50,7 @@ for os in "${container_os_array[@]}"; do
         dist="$(get_dist "$os")"
         dist_version="$(get_dist_version "$os")"
         os_base="$(get_container_base "$os")"
-        container_os_json_array+=("{\"container\": \"$os\", \"container-base\": \"$os_base\", \"php-version\": \"$php\", \"dist\": \"$dist\", \"dist-version\": \"$dist_version\", \"build\": \"$build\", \"asan\": \"$asan\"}")
+        container_os_json_array+=("{\"container\": \"$os\", \"container-base\": \"$os_base\", \"php-version\": \"$php\", \"previous-build\": \"${previous_build[$php]}\", \"dist\": \"$dist\", \"dist-version\": \"$dist_version\", \"build\": \"$build\", \"asan\": \"$asan\"}")
       done
     done
   done

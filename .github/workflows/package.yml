@@ -97,6 +97,7 @@ jobs:
         id: set-matrix
         env:
           COMMIT: ${{ inputs.build-mode }}
+          EXTENSIONS_CACHE_ONLY: ${{ inputs.cache-only }}
           CONTAINER_OS_LIST: ${{ inputs.container-os-versions || env.CONTAINER_OS_LIST }}
           CONTAINER_BASE: ${{ env.CONTAINER_BASE }}
           CONTAINER_BASE_ARM: ${{ env.CONTAINER_BASE_ARM }}
@@ -323,6 +324,7 @@ jobs:
       - name: Package build
         run: bash scripts/build.sh package
         env:
+          PREVIOUS_BUILD: ${{ matrix.previous-build }}
           ASAN: ${{ matrix.asan }}
           BUILD: ${{ matrix.build }}
           SAPI_LIST: ${{ env.SAPI_LIST }}
@@ -548,3 +550,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PHP_LIST: ${{ inputs.php-version }}
           PHP_SOURCE: ${{ inputs.php-source }}
+
+  installer:
+    needs: [release, release-container-only]
+    if: >-
+      !cancelled() && !inputs.cache-only &&
+      (needs.release.result == 'success' || needs.release-container-only.result == 'success')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/installer.yml
+    with:
+      php-versions: ${{ inputs.php-version }}

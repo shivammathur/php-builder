@@ -193,6 +193,7 @@ jobs:
       - name: Package build
         run: bash scripts/build.sh package
         env:
+          PREVIOUS_BUILD: ${{ matrix.previous-build }}
           ASAN: ${{ matrix.asan }}
           BUILD: ${{ matrix.build }}
           SAPI_LIST: ${{ env.SAPI_LIST }}
@@ -382,3 +383,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PHP_LIST: ${{ env.PHP_LIST }}
           PHP_SOURCE: ${{ env.PHP_SOURCE }}
+
+  installer:
+    needs: [release, release-container-only]
+    if: >-
+      !cancelled() &&
+      (needs.release.result == 'success' || needs.release-container-only.result == 'success')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/installer.yml
+    with:
+      php-versions: ${{ inputs.php-version || '8.6' }}

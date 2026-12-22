@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 
+# Populated from published packages when the installer is released.
+declare -A php_versions=(
+  # @PHP_VERSIONS@
+)
+
 # Function to print usage help
 print_help() {
   cat << HELP > /dev/stdout
@@ -161,7 +166,11 @@ check_brotli_security() {
   esac
   architecture=$(dpkg --print-architecture) || return 1
   for package in libbrotli1 libbrotli-dev; do
-    installed_version=$(dpkg-query -W -f='${db:Status-Abbrev}${Version}' "$package:$architecture") || return 1
+    installed_version=$(dpkg-query -W -f='${db:Status-Abbrev}${Version}' "$package:$architecture") || {
+      # A pre-installed CLI can use the runtime library without the headers.
+      [[ $? = 1 && ${1:-} = runtime && $package = libbrotli-dev ]] && continue
+      return 1
+    }
     [[ $installed_version = [ih]'i '* ]] || return 1
     installed_version=${installed_version:3}
     if ! dpkg --compare-versions "$installed_version" ge "$minimum"; then
@@ -193,6 +202,32 @@ github_deps() {
     deps+=('unixodbc-dev' 'libmagickcore-dev' 'libxmlrpc-epi-dev')
   fi
   install_packages "${deps[@]}" "$@"
+}
+
+check_php_manifest() {
+  local patch commit
+  read -r patch commit <<< "$php_release"
+  [[ -n $patch && ( -z $commit || $(<"/etc/php/$version/COMMIT") = "$commit" ) ]] || return 1
+  [[ $1 = "$patch$PHP_PKG_SUFFIX${commit:+ $commit}" ]]
+}
+
+# Only needed for packages built before the manifest was bundled.
+record_php_manifest() {
+  local cli build_id installed patch
+  [[ $(<"/usr/bin/php-config$version") =~ version=\"([^\"]+)\" ]] || return 1
+  patch=${BASH_REMATCH[1]}
+  installed="$patch$PHP_PKG_SUFFIX"
+  # Only a freshly downloaded legacy archive can inherit the published revision.
+  [[ ${1:-} = downloaded && $php_release = "$patch"-[0-9]* ]] && installed="$php_release$PHP_PKG_SUFFIX"
+  [[ ! -f /etc/php/$version/COMMIT ]] || installed+=" $(<"/etc/php/$version/COMMIT")"
+  check_php_manifest "$installed" || return 1
+  cli=$(php -n -r 'if (PHP_DEBUG) exit(1); echo PHP_VERSION, " ", PHP_EXTENSION_DIR, PHP_ZTS ? " zts" : " nts";') || return 1
+  [[ $cli =~ ^"$patch "(/usr/lib/php/[0-9]+"${PHP_PKG_SUFFIX%-dbgsym}")" $build"$ && -d ${BASH_REMATCH[1]} ]] || return 1
+  if [[ $PHP_PKG_SUFFIX = *-dbgsym ]]; then
+    build_id=$(LC_ALL=C readelf -n "/usr/bin/php$version" | awk '/Build ID:/ {print $3}')
+    [[ $build_id =~ ^[0-9a-f]{40}$ && -s /usr/lib/debug/.build-id/${build_id:0:2}/${build_id:2}.debug ]] || return 1
+  fi
+  echo "$installed" | sudo /usr/bin/install -m 0644 /dev/stdin "$manifest" || true
 }
 
 # Keep the build dependencies used by source and cached extensions.
@@ -264,9 +299,20 @@ install() {
     add_prerequisites || return 1
     set_base_version
   fi
+  target="$version$PHP_PKG_SUFFIX+$ID$VERSION_ID$ARCH_SUFFIX"
+  php_release=${php_versions[${target/-dbgsym/}]:-${php_versions[$version]:-}}
   if [[ -n ${setup_php:-} && ${PHP_BUILDER_DEPS:-runtime} = runtime &&
         ${INPUT_EXTENSIONS:-} != *-* && ! ${INPUT_TOOLS:-} =~ (phpize|php-config|pecl) &&
         $ID-$VERSION_ID =~ ^(ubuntu-(22|24|26)\.04|debian-1[23])$ ]]; then
+    if [[ $1 = local && $DIST_ID = "$ID" && -s /etc/php/$version/cli/php.ini &&
+          $(command -v php) -ef /usr/bin/php$version && $(command -v php-config) -ef /usr/bin/php-config$version ]] &&
+       check_brotli_security runtime 2>/dev/null; then
+      if [[ -f $manifest ]]; then
+        [[ ! /usr/bin/php$version -nt $manifest && ! /usr/bin/php-config$version -nt $manifest ]] && check_php_manifest "$(<"$manifest")" && exit 0
+      elif record_php_manifest 2>/dev/null; then
+        exit 0
+      fi
+    fi
     setup_php_deps &
     to_wait=("$!")
   elif [ "$1" != "github" ]; then
@@ -276,7 +322,7 @@ install() {
     github_deps &
     to_wait=("$!")
   fi
-  tar_file="php_$version$PHP_PKG_SUFFIX+$ID$VERSION_ID$ARCH_SUFFIX.tar.zst"
+  tar_file="php_$target.tar.zst"
   get -q "/tmp/$tar_file" "https://github.com/shivammathur/php-builder/releases/download/$version/$tar_file" || { wait "${to_wait[0]}"; return 1; }
   # Finish package installation before extracting patched library overlays.
   if [[ -n ${to_wait[*]// } ]]; then
@@ -436,6 +482,7 @@ if [ "$debug" = "debug" ] && [ "${asan:-}" != "asan" ]; then
   PHP_PKG_SUFFIX="$PHP_PKG_SUFFIX-dbgsym"
 fi
 . /etc/os-release
+manifest="/etc/php/$version/.php-builder-manifest"
 pecl_file="/etc/php/$version/mods-available/pecl.ini"
 debconf_fix='DEBIAN_FRONTEND=noninteractive'
 list_dir='/etc/apt/sources.list.d'
@@ -447,4 +494,5 @@ command -v sudo >/dev/null && SUDO=sudo || SUDO=
 install "$runner" || exit 1
 switch_version
 add_pear
-configure
+configure || exit 1
+[[ -f $manifest ]] || record_php_manifest downloaded 2>/dev/null || true

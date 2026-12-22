@@ -1,0 +1,26 @@
+name: Publish PHP installer
+
+on:
+  workflow_call:
+    inputs:
+      php-versions:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    # Serialize publications so two builds cannot overwrite each other's installers.
+    concurrency:
+      group: php-install-script
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Publish the same installer to all PHP releases
+        run: bash scripts/publish-installer.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHP_LIST: ${{ inputs.php-versions }}
