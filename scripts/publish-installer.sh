@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=scripts/build_partials/revision.sh
+. "$(dirname "${BASH_SOURCE[0]}")/build_partials/revision.sh"
+
 wait_for_jobs() {
   local pid status=0
   for pid in "$@"; do wait "$pid" || status=1; done
@@ -10,8 +13,11 @@ wait_for_jobs() {
 # Use the same set of published PHP releases for metadata and uploads.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-releases=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
-  --jq '.[] | select(.draft == false) | .tag_name | select(test("^[0-9]+[.][0-9]+$"))')
+# shellcheck disable=SC2016
+gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
+  --jq '.[] | select(.draft == false and (.tag_name | test("^[0-9]+[.][0-9]+$"))) |
+    .tag_name as $tag | ("", .assets[].name) | [$tag, .] | @tsv' > "$work/assets"
+releases=$(cut -f1 "$work/assets" | sort -u)
 pids=()
 while read -r series; do
   [[ $series =~ ^[0-9]+\.[0-9]+$ ]] || exit 1
@@ -29,31 +35,26 @@ done
 # Accept only the version and commit formats written by release.sh.
 while read -r series; do
   log="$work/php$series.log"
-  version=$(<"$log")
-  version=${version#php-}
-  if [[ $version != "$series".* || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+((alpha|beta|RC)[0-9]+)?(-dev)?$ ]]; then
-    echo "Invalid version in $log" >&2
+  manifest="$work/php$series.manifest"
+  if [[ ! -s $log || ! -s $manifest ]] || ! version=$(manifest_version "$series" < "$manifest") ||
+     [[ $(<"$log") != "$version" ]]; then
+    echo "Missing, invalid or inconsistent PHP $series release metadata" >&2
     exit 1
   fi
-  # Older builds only identify the stable patch shared by all targets.
-  if [[ ! -s $work/php$series.manifest ]]; then
-    if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '  [%s]=%s\n' "$series" "$version"; fi
-    continue
+  # Debian 11 was retired before these manifests were introduced.
+  awk -v series="$series" '$1 == series && $2 ~ /^php_[0-9.]+(-zts)?(-asan)?[+]/ && $2 !~ /[+]debian11[.]/ {print $2}' "$work/assets" |
+    sort > "$work/packages"
+  if ! diff -u "$work/packages" <(awk '{print "php_" $1 ".tar.zst"}' "$manifest" | sort) >&2; then
+    echo "PHP $series manifest does not cover the published packages" >&2
+    exit 1
   fi
   declare -A builds=()
   entries=()
   while read -r target patch commit; do
-    [[ $target =~ ^([0-9]+\.[0-9]+)(-zts)?(-asan)?\+(ubuntu|debian)[0-9]+(\.[0-9]+)?(_arm64)?$ &&
-       ${BASH_REMATCH[1]} = "$series" && $patch = "$series".* ]] || exit 1
-    if [[ $patch =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[1-9][0-9]*)?$ ]]; then
-      [[ -z $commit ]] || exit 1
-    else
-      [[ $patch =~ ^[0-9]+\.[0-9]+\.[0-9]+((alpha|beta|RC)[0-9]+)?(-dev)?$ && $commit =~ ^[0-9a-f]{40}$ ]] || exit 1
-    fi
     build="$patch${commit:+ $commit}"
     builds[$build]=1
     entries+=("  [$target]=\"$build\"")
-  done < "$work/php$series.manifest"
+  done < "$manifest"
   # Partial rebuilds may leave targets on different revisions or commits.
   if (( ${#builds[@]} == 1 )); then
     if [[ $build = *' '* ]]; then

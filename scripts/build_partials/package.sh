@@ -25,16 +25,16 @@ package_php() {
     stage_library_overlays
     echo "::group::package_php"
     cd "$INSTALL_ROOT" || exit
-    local manifest="etc/php/$PHP_VERSION/.php-builder-manifest" release commit=
+    local manifest="etc/php/$PHP_VERSION/.php-builder-manifest" release hash commit=
     local version_pattern='version="([0-9]+(\.[0-9]+){2}((-?[a-zA-Z]+([0-9]+)?)?){2})'
     [[ $(<"usr/bin/php-config$PHP_VERSION") =~ $version_pattern ]] || exit 1
     release=${BASH_REMATCH[1]}
     if [[ -f etc/php/$PHP_VERSION/COMMIT ]]; then
-      commit=" $(<"etc/php/$PHP_VERSION/COMMIT")"
-    else
-      release=$(next_stable_build "$release" "${PREVIOUS_BUILD:-}")
+      commit=$(<"etc/php/$PHP_VERSION/COMMIT")
     fi
-    echo "$release$PHP_PKG_SUFFIX$commit" > "$manifest"
+    release=$(build_version "$release" "$commit" "${PLANNED_BUILDS:-}")
+    hash=$(sha256sum "usr/bin/php$PHP_VERSION") || exit 1
+    echo "$release$PHP_PKG_SUFFIX${commit:+ $commit} ${hash%% *}" > "$manifest"
     echo "Creating Package using ZSTD"
     zstd -V
     tar -I 'zstd -22 -T0 --ultra' -cf "/tmp/php_$PHP_VERSION$PHP_PKG_SUFFIX+$ID$VERSION_ID$ARCH_SUFFIX.tar.zst" ./*
@@ -59,7 +59,7 @@ package_php() {
       done
     fi
 
-    echo "$release$PHP_PKG_SUFFIX-dbgsym$commit" > "$manifest"
+    echo "$release$PHP_PKG_SUFFIX-dbgsym${commit:+ $commit} ${hash%% *}" > "$manifest"
     echo "Creating Debug Package using ZSTD"
     zstd -V
     tar -I 'zstd -22 -T0 --ultra' -cf "/tmp/php_$PHP_VERSION$PHP_PKG_SUFFIX-dbgsym+$ID$VERSION_ID$ARCH_SUFFIX.tar.zst" ./*

@@ -18,12 +18,6 @@ IFS=' ' read -r -a sapi_array <<<"${SAPI_LIST:?}"
 IFS=' ' read -r -a php_array <<<"$(bash scripts/check-php-version.sh "${PHP_LIST:?}" "${COMMIT:-'--build-new'}" "${PHP_SOURCE:-'--web-php'}")"
 
 . scripts/build_partials/revision.sh
-declare -A previous_build=()
-for php in "${php_array[@]}"; do
-  [[ ${EXTENSIONS_CACHE_ONLY:-false} = true ]] && continue
-  manifest=$(published_manifest "$php") || exit 1
-  previous_build[$php]=$(latest_stable_build <<< "$manifest")
-done
 
 get_container_base() {
   [[ $1 = *arm64v8* ]] && echo "${CONTAINER_BASE_ARM:?}" || echo "${CONTAINER_BASE:?}"
@@ -41,6 +35,27 @@ is_asan_supported() {
   [ "${INCLUDE_ASAN:-true}" = true ] && [ "${1%%.*}" -ge 8 ]
 }
 
+# Use the same target names as the runtime archives and release manifest.
+targets=()
+declare -A planned=()
+for php in "${php_array[@]}"; do
+  [[ ${EXTENSIONS_CACHE_ONLY:-false} = true ]] && continue
+  manifest=$(published_manifest "$php") || exit 1
+  for os in "${container_os_array[@]}"; do
+    platform=${os##*/}
+    platform=${platform/:/}
+    platform=${platform/debiantrixie/debian13}
+    [[ $os != arm64v8/* ]] || platform+=_arm64
+    for build in "${build_array[@]}"; do
+      suffix=
+      [[ $build != zts ]] || suffix=-zts
+      targets+=("$php$suffix+$platform")
+      if is_asan_supported "$php"; then targets+=("$php$suffix-asan+$platform"); fi
+    done
+  done
+  planned[$php]=$(planned_builds "$manifest" "${targets[*]}") || exit 1
+done
+
 # Build a matrix array with container, distribution, distribution version and php-version and OS
 for os in "${container_os_array[@]}"; do
   for php in "${php_array[@]}"; do
@@ -50,7 +65,7 @@ for os in "${container_os_array[@]}"; do
         dist="$(get_dist "$os")"
         dist_version="$(get_dist_version "$os")"
         os_base="$(get_container_base "$os")"
-        container_os_json_array+=("{\"container\": \"$os\", \"container-base\": \"$os_base\", \"php-version\": \"$php\", \"previous-build\": \"${previous_build[$php]}\", \"dist\": \"$dist\", \"dist-version\": \"$dist_version\", \"build\": \"$build\", \"asan\": \"$asan\"}")
+        container_os_json_array+=("{\"container\": \"$os\", \"container-base\": \"$os_base\", \"php-version\": \"$php\", \"planned-builds\": \"${planned[$php]}\", \"dist\": \"$dist\", \"dist-version\": \"$dist_version\", \"build\": \"$build\", \"asan\": \"$asan\"}")
       done
     done
   done
@@ -142,4 +157,5 @@ done
   # shellcheck disable=SC2001
   echo "test_runner_os_matrix={\"include\":[$(echo "${test_runner_os_json_array[@]}" | sed -e 's|} {|}, {|g')]}";
   echo "container_only=$container_only"
+  echo "targets=${targets[*]}"
 ) >> "$GITHUB_OUTPUT"

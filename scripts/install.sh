@@ -205,29 +205,11 @@ github_deps() {
 }
 
 check_php_manifest() {
-  local patch commit
+  local patch commit hash
   read -r patch commit <<< "$php_release"
-  [[ -n $patch && ( -z $commit || $(<"/etc/php/$version/COMMIT") = "$commit" ) ]] || return 1
-  [[ $1 = "$patch$PHP_PKG_SUFFIX${commit:+ $commit}" ]]
-}
-
-# Only needed for packages built before the manifest was bundled.
-record_php_manifest() {
-  local cli build_id installed patch
-  [[ $(<"/usr/bin/php-config$version") =~ version=\"([^\"]+)\" ]] || return 1
-  patch=${BASH_REMATCH[1]}
-  installed="$patch$PHP_PKG_SUFFIX"
-  # Only a freshly downloaded legacy archive can inherit the published revision.
-  [[ ${1:-} = downloaded && $php_release = "$patch"-[0-9]* ]] && installed="$php_release$PHP_PKG_SUFFIX"
-  [[ ! -f /etc/php/$version/COMMIT ]] || installed+=" $(<"/etc/php/$version/COMMIT")"
-  check_php_manifest "$installed" || return 1
-  cli=$(php -n -r 'if (PHP_DEBUG) exit(1); echo PHP_VERSION, " ", PHP_EXTENSION_DIR, PHP_ZTS ? " zts" : " nts";') || return 1
-  [[ $cli =~ ^"$patch "(/usr/lib/php/[0-9]+"${PHP_PKG_SUFFIX%-dbgsym}")" $build"$ && -d ${BASH_REMATCH[1]} ]] || return 1
-  if [[ $PHP_PKG_SUFFIX = *-dbgsym ]]; then
-    build_id=$(LC_ALL=C readelf -n "/usr/bin/php$version" | awk '/Build ID:/ {print $3}')
-    [[ $build_id =~ ^[0-9a-f]{40}$ && -s /usr/lib/debug/.build-id/${build_id:0:2}/${build_id:2}.debug ]] || return 1
-  fi
-  echo "$installed" | sudo /usr/bin/install -m 0644 /dev/stdin "$manifest" || true
+  [[ -n $patch && -s $manifest && ( -z $commit || $(<"/etc/php/$version/COMMIT") = "$commit" ) ]] || return 1
+  hash=$(sha256sum "/usr/bin/php$version") || return 1
+  [[ $(<"$manifest") = "$patch$PHP_PKG_SUFFIX${commit:+ $commit} ${hash%% *}" ]]
 }
 
 # Keep the build dependencies used by source and cached extensions.
@@ -306,12 +288,8 @@ install() {
         $ID-$VERSION_ID =~ ^(ubuntu-(22|24|26)\.04|debian-1[23])$ ]]; then
     if [[ $1 = local && $DIST_ID = "$ID" && -s /etc/php/$version/cli/php.ini &&
           $(command -v php) -ef /usr/bin/php$version && $(command -v php-config) -ef /usr/bin/php-config$version ]] &&
-       check_brotli_security runtime 2>/dev/null; then
-      if [[ -f $manifest ]]; then
-        [[ ! /usr/bin/php$version -nt $manifest && ! /usr/bin/php-config$version -nt $manifest ]] && check_php_manifest "$(<"$manifest")" && exit 0
-      elif record_php_manifest 2>/dev/null; then
-        exit 0
-      fi
+       check_brotli_security runtime 2>/dev/null && check_php_manifest; then
+      exit 0
     fi
     setup_php_deps &
     to_wait=("$!")
@@ -495,4 +473,3 @@ install "$runner" || exit 1
 switch_version
 add_pear
 configure || exit 1
-[[ -f $manifest ]] || record_php_manifest downloaded 2>/dev/null || true

@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       container_only: ${{ steps.set-matrix.outputs.container_only }}
+      targets: ${{ steps.set-matrix.outputs.targets }}
       container_os_matrix: ${{ steps.set-matrix.outputs.container_os_matrix }}
       test_container_os_matrix: ${{ steps.set-matrix.outputs.test_container_os_matrix }}
       test_runner_os_matrix: ${{ steps.set-matrix.outputs.test_runner_os_matrix }}
@@ -135,7 +136,7 @@ jobs:
       - name: Rebuild extensions and package
         run: bash scripts/build.sh repackage_extensions
         env:
-          PREVIOUS_BUILD: ${{ matrix.previous-build }}
+          PLANNED_BUILDS: ${{ matrix.planned-builds }}
           ASAN: ${{ matrix.asan }}
           BUILD: ${{ matrix.build }}
           EXTENSIONS_TO_BUILD: ${{ inputs.extensions }}
@@ -311,6 +312,7 @@ jobs:
       - name: Release
         run: bash scripts/release.sh
         env:
+          PHP_TARGETS: ${{ needs.get-matrix.outputs.targets }}
           GITHUB_MESSAGE: ${{ inputs.build-mode }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PHP_LIST: ${{ inputs.php-version }}
@@ -338,6 +340,7 @@ jobs:
       - name: Release
         run: bash scripts/release.sh
         env:
+          PHP_TARGETS: ${{ needs.get-matrix.outputs.targets }}
           GITHUB_MESSAGE: ${{ inputs.build-mode }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PHP_LIST: ${{ inputs.php-version }}

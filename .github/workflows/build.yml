@@ -51,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       container_only: ${{ steps.set-matrix.outputs.container_only }}
+      targets: ${{ steps.set-matrix.outputs.targets }}
       container_os_matrix: ${{ steps.set-matrix.outputs.container_os_matrix }}
       sapi_os_matrix: ${{ steps.set-matrix.outputs.sapi_os_matrix }}
       runner_os_matrix: ${{ steps.set-matrix.outputs.runner_os_matrix }}
@@ -193,7 +194,7 @@ jobs:
       - name: Package build
         run: bash scripts/build.sh package
         env:
-          PREVIOUS_BUILD: ${{ matrix.previous-build }}
+          PLANNED_BUILDS: ${{ matrix.planned-builds }}
           ASAN: ${{ matrix.asan }}
           BUILD: ${{ matrix.build }}
           SAPI_LIST: ${{ env.SAPI_LIST }}
@@ -350,6 +351,7 @@ jobs:
       - name: Release
         run: bash scripts/release.sh
         env:
+          PHP_TARGETS: ${{ needs.get-matrix.outputs.targets }}
           GITHUB_MESSAGE: ${{ github.event.head_commit.message || inputs.build-mode || '--build-all' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PHP_LIST: ${{ env.PHP_LIST }}
@@ -379,6 +381,7 @@ jobs:
       - name: Release
         run: bash scripts/release.sh
         env:
+          PHP_TARGETS: ${{ needs.get-matrix.outputs.targets }}
           GITHUB_MESSAGE: ${{ github.event.head_commit.message || inputs.build-mode || '--build-all' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PHP_LIST: ${{ env.PHP_LIST }}

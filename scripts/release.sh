@@ -7,64 +7,104 @@
 log_build() {
   gh release download "$PHP_VERSION" -p "build.log" || true
   date '+%Y.%m.%d' | sudo tee -a build.log
-  assets+=("./build.log")
+  metadata+=("./build.log")
 }
 
-# Record the version actually packaged, even if upstream advances before release.
+# Verify the files that install.sh will use, including the debug packages.
+package_identity() (
+  local archive=$1 variant=$2 plan=$3 root version commit='' build hash expected
+  root=$(mktemp -d) || exit 1
+  trap 'rm -rf "$root"' EXIT
+  tar -I zstd -xf "$archive" -C "$root" --wildcards './usr/include/php/*/main/php_version.h' \
+    "./etc/php/$PHP_VERSION/*" "./usr/bin/php$PHP_VERSION" || exit 1
+  version=$(sed -nE 's/^#define PHP_VERSION "([^"]+)"$/\1/p' "$root"/usr/include/php/*/main/php_version.h) || exit 1
+  if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+((alpha|beta|RC)[0-9]+)?(-dev)?$ || $version != "$PHP_VERSION".* ]]; then
+    echo "Invalid PHP $PHP_VERSION version in $archive: $version" >&2
+    exit 1
+  fi
+  if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    commit=$(<"$root/etc/php/$PHP_VERSION/COMMIT") || exit 1
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit in $archive" >&2; exit 1; }
+  fi
+  build=$(build_version "$version" "$commit" "$plan")
+  hash=$(sha256sum "$root/usr/bin/php$PHP_VERSION") || exit 1
+  expected="$build$variant${commit:+ $commit} ${hash%% *}"
+  if [[ $(<"$root/etc/php/$PHP_VERSION/.php-builder-manifest") != "$expected" ]]; then
+    echo "Unexpected manifest in $archive (expected $expected)" >&2
+    exit 1
+  fi
+  echo "$version $build${commit:+ $commit} ${hash%% *}"
+)
+
+# Only advance the published revision when rebuilding the complete series.
 log_version() {
-  local asset package_version target commit previous new_version='' build='' packaged variant
-  local entries=()
+  local asset target variant previous builds identity version release new_version='' merged
+  local -a targets=() entries=() requested=()
+  local -A packages=() identities=()
   previous=$(published_manifest "$PHP_VERSION") || return 1
   for asset in "${assets[@]}"; do
-    case "${asset##*/}" in
-      php_"$PHP_VERSION"+*.tar.zst|php_"$PHP_VERSION"-zts+*.tar.zst|php_"$PHP_VERSION"-asan+*.tar.zst|php_"$PHP_VERSION"-zts-asan+*.tar.zst) ;;
-      *) continue ;;
-    esac
-    package_version=$(set -o pipefail; tar -I zstd -xOf "$asset" --wildcards './usr/include/php/*/main/php_version.h' |
-      sed -nE 's/^#define PHP_VERSION "([^"]+)"$/\1/p') || return 1
-    if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+((alpha|beta|RC)[0-9]+)?(-dev)?$ ]] ||
-       [[ "$package_version" != "$PHP_VERSION".* ]]; then
-      echo "Invalid PHP $PHP_VERSION version in $asset: $package_version" >&2
-      return 1
-    fi
-    if [ -n "$new_version" ] && [ "$new_version" != "$package_version" ]; then
-      echo "PHP $PHP_VERSION packages disagree: $new_version and $package_version ($asset)" >&2
-      return 1
-    fi
-    new_version=$package_version
     target=${asset##*/php_}
-    commit=''
-    if [[ $package_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      if [[ -z $build ]]; then
-        build=$(next_stable_build "$package_version" "$(latest_stable_build <<< "$previous")")
-      fi
-      # Another workflow may have published this revision while the packages built.
-      packaged=$(tar -I zstd -xOf "$asset" "./etc/php/$PHP_VERSION/.php-builder-manifest") || return 1
-      variant=${target%%+*}
-      if [[ $packaged != "$build${variant#"$PHP_VERSION"}" ]]; then
-        echo "Unexpected manifest in $asset: $packaged (expected $build)" >&2
-        return 1
-      fi
-      package_version=$build
-    else
-      commit=$(tar -I zstd -xOf "$asset" "./etc/php/$PHP_VERSION/COMMIT") || return 1
-      if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then
-        echo "Invalid PHP $PHP_VERSION commit in $asset" >&2
-        return 1
-      fi
-    fi
-    entries+=("${target%.tar.zst} $package_version${commit:+ $commit}")
+    target=${target%.tar.zst}
+    [[ $target = *-extensions-cache+* ]] && continue
+    [[ $target =~ ^[0-9]+\.[0-9]+(-zts)?(-asan|-dbgsym)?\+(ubuntu|debian)[0-9]+(\.[0-9]+)?(_arm64)?$ &&
+       ! ${packages[$target]+set} ]] || { echo "Invalid or duplicate package $asset" >&2; return 1; }
+    packages[$target]=$asset
+    if [[ $target != *-dbgsym+* ]]; then targets+=("$target"); fi
   done
-  if [ -z "$new_version" ]; then
-    echo "No PHP $PHP_VERSION runtime package found for the version log" >&2
+  if (( ! ${#targets[@]} )); then
+    echo "No runtime packages for PHP $PHP_VERSION" >&2
     return 1
   fi
-  # Stable-build checks compare this log with upstream tag names.
-  [[ "$new_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && new_version="php-$new_version"
-  printf '%s\n' "$new_version" > "php$PHP_VERSION.log" || return 1
-  # Preserve the other targets when only some platforms or variants are rebuilt.
-  printf '%s\n' "${entries[@]}" "$previous" | awk 'NF && !seen[$1]++' > "php$PHP_VERSION.manifest" || return 1
-  assets+=("./php$PHP_VERSION.log" "./php$PHP_VERSION.manifest")
+  if [[ -v PHP_TARGETS ]]; then
+    read -ra requested <<< "$PHP_TARGETS"
+    if ! diff -u <(printf '%s\n' "${requested[@]}" | awk -v v="$PHP_VERSION" 'index($1,v)==1' | sort) \
+                 <(printf '%s\n' "${targets[@]}" | sort); then
+      echo "Incomplete PHP $PHP_VERSION build matrix" >&2
+      return 1
+    fi
+  fi
+  builds=$(planned_builds "$previous" "${targets[*]}") || return 1
+  for target in "${!packages[@]}"; do
+    variant=${target%%+*}
+    identity=$(package_identity "${packages[$target]}" "${variant#"$PHP_VERSION"}" "$builds") || return 1
+    identities[$target]=$identity
+    version=${identity%% *}
+    release=${identity#* }
+    release=${release% *}
+    if [[ -n $new_version && $new_version != "$version" ]]; then
+      echo "PHP $PHP_VERSION packages disagree: $new_version and $version ($target)" >&2
+      return 1
+    fi
+    new_version=$version
+    if [[ $target = *-dbgsym+* ]]; then
+      [[ ${packages[${target/-dbgsym/}]+set} ]] || { echo "Orphan debug package $target" >&2; return 1; }
+    else
+      if [[ -v PHP_TARGETS && $target != *-asan+* && ! ${packages[${target/+/-dbgsym+}]+set} ]]; then
+        echo "Missing debug package for $target" >&2
+        return 1
+      fi
+      entries+=("$target $release")
+    fi
+  done
+  for target in "${!identities[@]}"; do
+    if [[ $target = *-dbgsym+* && ${identities[$target]} != "${identities[${target/-dbgsym/}]}" ]]; then
+      echo "Debug and runtime packages disagree for $target" >&2
+      return 1
+    fi
+  done
+  merged=$(printf '%s\n' "${entries[@]}" "$previous" | awk 'NF && !seen[$1]++' | sort)
+  local old_log new_log
+  new_log=$(manifest_version "$PHP_VERSION" <<< "$merged") || return 1
+  if [[ -n $previous ]]; then
+    old_log=$(manifest_version "$PHP_VERSION" <<< "$previous") || return 1
+    if [[ $old_log = php-* && $(printf '%s\n' "$old_log" "$new_log" | sort -V | tail -1) != "$new_log" ]]; then
+      echo "Refusing to roll PHP $PHP_VERSION back from $old_log to $new_log" >&2
+      return 1
+    fi
+  fi
+  printf '%s\n' "$new_log" > "php$PHP_VERSION.log" || return 1
+  printf '%s\n' "$merged" > "php$PHP_VERSION.manifest" || return 1
+  metadata+=("./php$PHP_VERSION.log" "./php$PHP_VERSION.manifest")
 }
 
 # Exit if commit message has skip-release.
@@ -78,6 +118,7 @@ for PHP_VERSION in "${PHP_VERSIONS[@]}"; do
   # Build assets array with builds.
   shopt -s nullglob
   assets=()
+  metadata=()
   if [ "${EXTENSIONS_CACHE_ONLY:-false}" = true ]; then
     assets=(./builds/*/php_"$PHP_VERSION"-extensions-cache+*.tar.zst
             ./builds/*/php_"$PHP_VERSION"-zts-extensions-cache+*.tar.zst
@@ -90,7 +131,10 @@ for PHP_VERSION in "${PHP_VERSIONS[@]}"; do
     done
   fi
   shopt -u nullglob
-  if [ "${#assets[@]}" -ne 0 ]; then
+  if [ "${#assets[@]}" -eq 0 ]; then
+    echo "No packages for PHP $PHP_VERSION" >&2
+    exit 1
+  else
     # Update logs.
     if [ "${EXTENSIONS_CACHE_ONLY:-false}" != true ]; then
       log_version || exit 1
@@ -102,6 +146,9 @@ for PHP_VERSION in "${PHP_VERSIONS[@]}"; do
       bash scripts/retry.sh 5 5 gh release create "$PHP_VERSION" "${assets[@]}" -t "$PHP_VERSION" -n "$PHP_VERSION" || exit 1
     else
       bash scripts/retry.sh 5 5 gh release upload "$PHP_VERSION" "${assets[@]}" --clobber || exit 1
+    fi
+    if (( ${#metadata[@]} )); then
+      bash scripts/retry.sh 5 5 gh release upload "$PHP_VERSION" "${metadata[@]}" --clobber || exit 1
     fi
   fi
 done

@@ -12,7 +12,13 @@ cat > "$work/bin/gh" <<'SH'
 printf '%s\n' "$*" >> "$RELEASE_CALLS"
 case "$*" in
   'release list --limit 100 --json tagName '*) echo "${existing_series:-}" ;;
-  'api --paginate '*) printf '8.7\n8.5\n5.6\n' ;;
+  'api --paginate '*)
+    for series in 8.7 8.5 5.6; do
+      printf '%s\tinstall.sh\n' "$series"
+      [[ ! -f php$series.manifest ]] || awk -v v="$series" '{print v "\tphp_" $1 ".tar.zst"}' "php$series.manifest"
+    done ;;
+  'release upload '*'.tar.zst'*)
+    [[ ${fail_package:-} != true ]] || exit 1 ;;
   'release download '*'-p build.log') printf 'previous build\n' > build.log ;;
   'release download '*'.manifest -O -') [[ -s previous.manifest ]] && cat previous.manifest ;;
   'release download '*) cp php"$3".* "${!#}/" ;;
@@ -43,13 +49,17 @@ start_case() {
 }
 
 package() {
-  local archive=$1 version=$2 variant
+  local archive=$1 version=$2 variant hash commit=
   mkdir -p root/usr/include/php/20260924/main "root/etc/php/$PHP_LIST"
   variant=${archive#php_"$PHP_LIST"}
-  echo "$version${variant%%+*}" > "root/etc/php/$PHP_LIST/.php-builder-manifest"
+  mkdir -p root/usr/bin
+  echo "$version" > "root/usr/bin/php$PHP_LIST"
+  hash=$(sha256sum "root/usr/bin/php$PHP_LIST")
   if [[ $version = *-dev && ${3:-} != missing ]]; then
-    echo "${3:-0123456789abcdef0123456789abcdef01234567}" > "root/etc/php/$PHP_LIST/COMMIT"
+    commit=${3:-0123456789abcdef0123456789abcdef01234567}
+    echo "$commit" > "root/etc/php/$PHP_LIST/COMMIT"
   fi
+  echo "${revision:-$version}${variant%%+*}${commit:+ $commit} ${hash%% *}" > "root/etc/php/$PHP_LIST/.php-builder-manifest"
   printf '#define PHP_VERSION "%s"\n' "$version" > root/usr/include/php/20260924/main/php_version.h
   tar -I zstd -cf "builds/packages/$archive" -C root ./usr ./etc
 }
@@ -77,7 +87,7 @@ package php_8.6-zts+ubuntu24.04_arm64.tar.zst 8.6.0
 package php_8.6-asan+ubuntu24.04.tar.zst 8.6.0
 package php_8.6-zts-asan+ubuntu24.04_arm64.tar.zst 8.6.0
 # Debug symbols and extension caches must not be treated as runtime packages.
-touch builds/packages/php_8.6-dbgsym+ubuntu24.04.tar.zst
+package php_8.6-dbgsym+ubuntu24.04.tar.zst 8.6.0
 touch builds/packages/php_8.6-extensions-cache+ubuntu24.04.tar.zst
 touch builds/packages/php_8.6-asan-extensions-cache+ubuntu24.04.tar.zst
 # Older workflow artifacts can contain both formats.
@@ -103,10 +113,11 @@ expect_log php-8.5.13
   INSTALL_ROOT="$PWD/root" PHP_VERSION=8.5 PHP_PKG_SUFFIX=-zts ID=ubuntu VERSION_ID=22.04
   mkdir -p root/usr/bin
   printf 'version="8.5.13-1+deb13"\n' > root/usr/bin/php-config8.5
+  hash=$(sha256sum root/usr/bin/php8.5)
   package_php >/dev/null
   for suffix in -zts -zts-dbgsym; do
     target="8.5$suffix+ubuntu22.04"
-    [[ $(command tar -I zstd -xOf "$work/php_$target.tar.zst" ./etc/php/8.5/.php-builder-manifest) = "8.5.13$suffix" ]]
+    [[ $(command tar -I zstd -xOf "$work/php_$target.tar.zst" ./etc/php/8.5/.php-builder-manifest) = "8.5.13$suffix ${hash%% *}" ]]
   done
 )
 
@@ -131,19 +142,49 @@ start_case revisions 8.2
   echo '8.2-zts+ubuntu24.04 8.2.37' > previous.manifest
   for expected in 8.2.38 8.2.38-1 8.2.38-2 8.2.39; do
     patch=${expected%-*}
-    PREVIOUS_BUILD=$(latest_stable_build < previous.manifest)
+    PLANNED_BUILDS=$(planned_builds "$(<previous.manifest)" "8.2-zts+ubuntu24.04")
+    echo "$patch" > root/usr/bin/php8.2
+    hash=$(sha256sum root/usr/bin/php8.2)
     echo "version=\"$patch\"" > root/usr/bin/php-config8.2
     echo "#define PHP_VERSION \"$patch\"" > root/usr/include/php/20220829/main/php_version.h
     package_php >/dev/null
     expect_log "php-$patch"
     grep -Fxq "8.2-zts+ubuntu24.04 $expected" php8.2.manifest
-    [[ $(command tar -I zstd -xOf builds/packages/php_8.2-zts-dbgsym+ubuntu24.04.tar.zst ./etc/php/8.2/.php-builder-manifest) = "$expected-zts-dbgsym" ]]
+    [[ $(command tar -I zstd -xOf builds/packages/php_8.2-zts-dbgsym+ubuntu24.04.tar.zst ./etc/php/8.2/.php-builder-manifest) = "$expected-zts-dbgsym ${hash%% *}" ]]
     cp php8.2.manifest previous.manifest
     expect_failure
   done
-  previous=$(latest_stable_build <<< $'8.2+debian13 8.2.38-10\n8.2-asan+debian13 8.2.38-9')
-  [[ $(next_stable_build 8.2.38 "$previous") = 8.2.38-11 ]]
+  previous=$'8.2+debian13 8.2.38-10\n8.2-asan+debian13 8.2.38-9'
+  [[ $(planned_builds "$previous" "8.2+debian13 8.2-asan+debian13") = 8.2.38-11 ]]
+  [[ $(planned_builds "$previous" "8.2+debian13") = 8.2.38-10 ]]
 )
+
+start_case partial 8.2
+printf '8.2+ubuntu24.04 8.2.37-3\n8.2+debian13 8.2.38-2\n' > previous.manifest
+revision=8.2.37-3 package php_8.2+ubuntu24.04.tar.zst 8.2.37
+expect_log php-8.2.38
+diff <(sort previous.manifest) php8.2.manifest
+PHP_TARGETS="8.2+ubuntu24.04 8.2+debian13" expect_failure
+PHP_TARGETS="8.2+ubuntu24.04" expect_failure
+revision=8.2.37-3 package php_8.2-dbgsym+ubuntu24.04.tar.zst 8.2.37
+PHP_TARGETS="8.2+ubuntu24.04" expect_log php-8.2.38
+sed -i 's/^sleep=.*/sleep=0/' scripts/retry.sh
+: > "$RELEASE_CALLS"
+if fail_package=true bash "$repo/scripts/release.sh" >output 2>&1; then exit 1; fi
+if grep -Eq '^release upload .*php8.2.(log|manifest)' "$RELEASE_CALLS"; then exit 1; fi
+
+start_case same-commit 8.7
+sha=0123456789abcdef0123456789abcdef01234567
+echo "8.7+ubuntu24.04 8.7.0-dev $sha" > previous.manifest
+package php_8.7+ubuntu24.04.tar.zst 8.7.0-dev
+expect_failure
+revision=8.7.0-dev-1 package php_8.7+ubuntu24.04.tar.zst 8.7.0-dev
+expect_log 8.7.0-dev
+grep -Fxq "8.7+ubuntu24.04 8.7.0-dev-1 $sha" php8.7.manifest
+cp php8.7.manifest previous.manifest
+echo "8.7-asan+debian12 8.7.0-dev $sha" >> previous.manifest
+expect_log 8.7.0-dev
+grep -Fxq "8.7+ubuntu24.04 8.7.0-dev-1 $sha" php8.7.manifest
 
 start_case unavailable-manifest 8.2
 package php_8.2+ubuntu24.04.tar.zst 8.2.38
@@ -168,8 +209,11 @@ grep -Fxq '8.7-asan+ubuntu22.04 8.7.0-dev cccccccccccccccccccccccccccccccccccccc
 [[ $(wc -l < php8.7.manifest) -eq 3 ]]
 
 # Stable and nightly builds publish identical installers to every release.
-cp ../stable/php8.5.log ../legacy/php5.6.log .
+cp ../stable/php8.5.log ../legacy/php5.6.log ../legacy/php5.6.manifest .
 : > "$RELEASE_CALLS"
+if PHP_LIST=8.5 bash "$repo/scripts/publish-installer.sh" >output 2>&1; then exit 1; fi
+if grep -q '^release upload ' "$RELEASE_CALLS"; then exit 1; fi
+cp ../stable/php8.5.manifest .
 PHP_LIST=8.5 bash "$repo/scripts/publish-installer.sh"
 [[ $(grep -c '^release upload ' "$RELEASE_CALLS") = 3 ]]
 cmp installer-5.6.sh installer-8.7.sh
@@ -179,8 +223,11 @@ grep -Fxq '  [8.7+ubuntu24.04]="8.7.0-dev 0123456789abcdef0123456789abcdef012345
 grep -Fxq '  [8.7-zts-asan+ubuntu26.04_arm64]="8.7.0-dev aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' installer-8.7.sh
 grep -q '@PHP_VERSIONS@' scripts/install.sh
 if grep -q '@PHP_VERSIONS@' installer-8.7.sh; then exit 1; fi
-cp ../stable/php8.5.manifest .
 : > "$RELEASE_CALLS"
+echo 'php-8.5.12' > php8.5.log
+if bash "$repo/scripts/publish-installer.sh" >output 2>&1; then exit 1; fi
+if grep -q '^release upload ' "$RELEASE_CALLS"; then exit 1; fi
+cp ../stable/php8.5.log .
 bash "$repo/scripts/publish-installer.sh"
 [[ $(grep -c '^  \[8\.5' installer-8.7.sh) = 1 ]]
 grep -Fxq '  [8.5]=8.5.13' installer-8.7.sh
@@ -232,6 +279,17 @@ for bad_commit in missing invalid; do
   package php_8.7+ubuntu24.04.tar.zst 8.7.0-dev "$bad_commit"
   expect_failure
 done
+
+start_case wrong-binary 8.6
+package php_8.6+ubuntu24.04.tar.zst 8.6.1
+echo changed >> root/usr/bin/php8.6
+tar -I zstd -cf builds/packages/php_8.6+ubuntu24.04.tar.zst -C root ./usr ./etc
+expect_failure
+
+start_case downgrade 8.6
+echo '8.6+ubuntu24.04 8.6.2' > previous.manifest
+package php_8.6+ubuntu24.04.tar.zst 8.6.1
+expect_failure
 
 start_case mixed-versions 8.6
 package php_8.6+ubuntu24.04.tar.zst 8.6.0-dev
