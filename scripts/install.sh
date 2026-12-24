@@ -205,7 +205,17 @@ github_deps() {
 }
 
 check_php_manifest() {
-  local patch commit hash
+  local patch commit hash dir php_config
+  # Distro packages have no manifest and cannot identify rebuilds or debug symbols.
+  if [[ ! -e $manifest && ! -L $manifest ]]; then
+    [[ $php_release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $PHP_PKG_SUFFIX != *-dbgsym ]] || return 1
+    php_config="/usr/bin/php-config$version"
+    patch=$(grep -Eo 'version="[0-9]+(\.[0-9]+){2}((-?[a-zA-Z]+([0-9]+)?)?){2}' "$php_config" | cut -d '"' -f 2)
+    [[ $patch = "$php_release" && $(<"$php_config") =~ extension_dir=\"[^\"]*/lib/php/([0-9]+)"$PHP_PKG_SUFFIX"\" ]] || return 1
+    dir="/usr/lib/php/${BASH_REMATCH[1]}$PHP_PKG_SUFFIX"
+    [[ -d $dir && $(php -n -r 'if (PHP_DEBUG) exit(1); echo PHP_VERSION, " ", PHP_EXTENSION_DIR, PHP_ZTS ? " zts" : " nts";') = "$php_release $dir $build" ]]
+    return
+  fi
   read -r patch commit <<< "$php_release"
   [[ -n $patch && -s $manifest && ( -z $commit || $(<"/etc/php/$version/COMMIT") = "$commit" ) ]] || return 1
   hash=$(sha256sum "/usr/bin/php$version") || return 1
@@ -286,7 +296,7 @@ install() {
   if [[ -n ${setup_php:-} && ${PHP_BUILDER_DEPS:-runtime} = runtime &&
         ${INPUT_EXTENSIONS:-} != *-* && ! ${INPUT_TOOLS:-} =~ (phpize|php-config|pecl) &&
         $ID-$VERSION_ID =~ ^(ubuntu-(22|24|26)\.04|debian-1[23])$ ]]; then
-    if [[ $1 = local && $DIST_ID = "$ID" && -s /etc/php/$version/cli/php.ini &&
+    if [[ $DIST_ID = "$ID" && -s /etc/php/$version/cli/php.ini &&
           $(command -v php) -ef /usr/bin/php$version && $(command -v php-config) -ef /usr/bin/php-config$version ]] &&
        check_brotli_security runtime 2>/dev/null && check_php_manifest; then
       exit 0
